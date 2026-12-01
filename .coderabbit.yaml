@@ -42,12 +42,8 @@ reviews:
     - path: "renovate.json"
       instructions: |
         Custom regex managers own the annotated dependency properties; depType identifies the Minecraft target within the shared gradle.properties file.
-        Preserve Minecraft and Fabric compatibility filters, manual Fabric Loader and Java updates, and Forgejo artifact protocol compatibility.
+        Preserve Minecraft and Fabric compatibility filters and manual Fabric Loader and Java updates.
     - path: ".github/workflows/**"
       instructions: |
         Review event and path filters, token permissions, cache trust, and pinned action references.
         The Build workflow builds all three Minecraft targets and distributes their JARs through GitHub Actions artifacts.
-    - path: ".forgejo/workflows/**"
-      instructions: |
-        Review Forgejo event filters, context expressions, runner compatibility, cache trust, and action references.
-        The Forgejo Build workflow builds all three targets and uploads their JARs with the Forgejo v4 artifact protocol.
