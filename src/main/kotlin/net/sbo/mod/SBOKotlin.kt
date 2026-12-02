@@ -29,9 +29,12 @@ import net.sbo.mod.diana.burrows.BurrowMap
 import net.sbo.mod.diana.guesses.HubBoundsScan
 import net.sbo.mod.diana.guesses.PreciseGuessBurrow
 import net.sbo.mod.diana.guesses.SpadeGuessOptimizer
+import net.sbo.mod.diana.guide.GuideGui
 import net.sbo.mod.utils.hubcache.HubChunkCache
 import net.sbo.mod.diana.sphinx.SphinxSolver
 import net.sbo.mod.utils.data.cloud.CloudSync
+import net.sbo.mod.utils.data.SboFolder
+import net.sbo.mod.utils.data.AccountSwitch
 import net.sbo.mod.general.HelpCommand
 import net.sbo.mod.general.PartyCommands
 import net.sbo.mod.general.ModConflicts
@@ -43,6 +46,8 @@ import net.sbo.mod.guis.SoundsGui
 import net.sbo.mod.guis.HubGui
 import net.sbo.mod.overlays.*
 import net.sbo.mod.settings.categories.Debug
+import net.sbo.mod.partyfinder.HypixelPartyFinder
+import net.sbo.mod.partyfinder.PartyEventHints
 import net.sbo.mod.partyfinder.PartyFinderManager
 import net.sbo.mod.partyfinder.PartyFinderSocket
 import net.sbo.mod.partyfinder.OwnStats
@@ -100,13 +105,15 @@ object SBOKotlin : ClientModInitializer {
 	internal const val MOD_ID = "sbo"
 	internal val logger = LoggerFactory.getLogger(MOD_ID)
 
-	// Before the config registers, it drops the options that moved out of it (master volume, auto sync)
+	// Before the config registers, it drops the options that moved out of it (master volume, auto sync).
+	// The account folder comes first, the accounts that used an older version get a copy of its files there.
 	init {
+		SboFolder.migrate()
 		SoundHandler.readLegacyMasterVolume()
 		CloudSync.readLegacyAutoSync()
 	}
 
-	val settings = Settings.apply { load(FabricLoader.getInstance().configDir) }
+	val settings = Settings.apply { load(SboFolder.account) }
 
 	lateinit var version: String
 	lateinit var mcVersion: String
@@ -149,6 +156,7 @@ object SBOKotlin : ClientModInitializer {
 
 		// Load configuration and data
 		DataManager.init()
+		AccountSwitch.init()
 		SettingsChanges.init()
 		SboLook.init()
 
@@ -181,6 +189,7 @@ object SBOKotlin : ClientModInitializer {
 		PartyFinderGui.register()
 		ProfileViewerGui.register()
 		SoundsGui.register()
+		GuideGui.register()
 		AchievementsGui.register()
 		EventsGui.register()
 		HubGui.register()
@@ -195,6 +204,8 @@ object SBOKotlin : ClientModInitializer {
 		WaypointManager.init()
 		HypixelModApi.init()
 		PartyFinderManager.init()
+		HypixelPartyFinder.init()
+		PartyEventHints.init()
 		PartyFinderSocket.init()
 		OwnStats.init()
 		StatReporter.init()

@@ -3,6 +3,7 @@ package net.sbo.mod.settings.categories
 import net.sbo.mod.config.Category
 import net.sbo.mod.config.Option
 import net.sbo.mod.SBOKotlin.mc
+import net.sbo.mod.guis.ResetDataGui
 import net.sbo.mod.guis.SoundsGui
 import net.sbo.mod.utils.overlay.OverlayEditScreen
 
@@ -16,6 +17,12 @@ object General : Category("General") {
         SACKS("Sacks", "All sack messages."),
     }
 
+    var toggleEverythingOff by boolean(false) {
+        this.name = literal("Toggle Everything Off")
+        this.since = "0.8.1-beta.2"
+        this.description = literal("Temporarily switches off boolean settings and modes with an Off option. Turn it off to resume using your saved settings.")
+    }
+
     init {
         sub {
             this.title = "New Settings"
@@ -24,6 +31,7 @@ object General : Category("General") {
 
     var disableNewSettings by boolean(false) {
         this.name = literal("Disable All New Settings")
+        this.inverted = true
         this.description = literal("New features that would be on right after an update start switched off instead. What's New at the top of the settings lists them, with what they do, so you can turn on the ones you want.")
     }
 
@@ -91,7 +99,8 @@ object General : Category("General") {
     var fastAotv by boolean(false) {
         this.name = literal("Fast AOTV")
         this.since = "0.8.0"
-        this.description = literal("Holding right click with an Aspect of the Void uses it as fast as spam clicking instead of Minecraft's default of every 4 ticks. Easier on your hand. Idea from Nopo Mod. §c⚠ USE AT YOUR OWN RISK ⚠")
+        this.description = literal("While you hold right click with an Aspect of the Void, it is used every few ticks (set below) instead of Minecraft's default of every 4 ticks. Never faster than spam clicking and it stops when you let go. Easier on your hand. Idea from Nopo Mod. §c⚠ USE AT YOUR OWN RISK ⚠")
+        this.warning = "Each use is sent to Hypixel like a right click, up to 10 a second. Hypixel could see that as an autoclicker."
     }
 
     // Never faster than 10 uses a second, what spam clicking reaches
@@ -104,6 +113,13 @@ object General : Category("General") {
         this.description = literal("Ticks between uses while holding right click (20 ticks = 1 second): 2 is 10 uses a second, about spam clicking, 4 is Minecraft's default.")
     }
 
+    var fastAotvJitter by boolean(false) {
+        this.name = literal("Tick Jitter")
+        this.since = "0.8.1-beta.1"
+        depends(::fastAotv)
+        this.description = literal("Now and then a use takes a tick more or less than the delay above, so the pace isn't perfectly even. 2 ticks then is about 9-10 uses a second, 3 about 6-7. Never faster than 2 ticks. Does nothing on 4 ticks, Minecraft's default.")
+    }
+
     init {
         sub {
             this.title = "Achievements"
@@ -112,6 +128,7 @@ object General : Category("General") {
 
     var disableAchievements by boolean(false) {
         this.name = literal("Disable Achievements")
+        this.inverted = true
         this.description = literal("Disables the SBO Achievements. Note that, internally your achievements will still be tracked and unlocked, just that you won't be notified in chat, via a title, and a sound, when one unlocks, if this option is enabled.")
     }
 
@@ -131,6 +148,19 @@ object General : Category("General") {
             description = "Open the sound GUI: sounds, volumes, master volume and the sound folder."
             onClick {
                 SoundsGui.open()
+            }
+        }
+
+        sub {
+            this.title = "Your Data"
+        }
+
+        button {
+            title = "Reset Data"
+            text = "Open"
+            description = "Resets settings, trackers or other data on this PC, in the cloud or both. Also /sboresetdata."
+            onClick {
+                mc.schedule { ResetDataGui.open() }
             }
         }
 

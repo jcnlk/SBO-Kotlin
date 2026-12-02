@@ -89,15 +89,6 @@ body {
     color: var(--text);
 }
 
-/* Fonts picked in the settings, PartyFinderGui puts the class on the body */
-@font-face { font-family: "nunito"; src: url("sbo:fonts/nunito-400.ttf") format("truetype"); font-weight: 400; }
-@font-face { font-family: "nunito"; src: url("sbo:fonts/nunito-700.ttf") format("truetype"); font-weight: 700; }
-@font-face { font-family: "jetbrains-mono"; src: url("sbo:fonts/jetbrains-mono-400.ttf") format("truetype"); font-weight: 400; }
-@font-face { font-family: "jetbrains-mono"; src: url("sbo:fonts/jetbrains-mono-700.ttf") format("truetype"); font-weight: 700; }
-body.pf-font-minecraft { font-family: minecraft; }
-body.pf-font-nunito { font-family: nunito; }
-body.pf-font-jetbrains-mono { font-family: jetbrains-mono; }
-
 body {
     display: flex;
     align-items: center;
@@ -320,6 +311,8 @@ button.primary:disabled { background-color: var(--disabled); border-color: var(-
 /* Subcategory of a party in the list of all subcategories */
 .pf-tag.sub { background-color: var(--accent); color: var(--accent-text); }
 .pf-tag.option { color: var(--muted); }
+/* Hypixel API settings the viewed player turned off */
+.pf-tag.api-off { color: var(--bad); }
 /* SBO team member (moderator and above): outlined in the rank color, color and border set inline */
 .pf-tag.team { background-color: transparent; border: 1px solid; font-weight: bold; margin-left: 2px; }
 .pf-supporter { width: 7px; height: 7px; margin-left: 2px; }
@@ -415,6 +408,11 @@ button.primary:disabled { background-color: var(--disabled); border-color: var(-
 .pf-size-row { display: flex; align-items: center; gap: 6px; padding: 2px 4px; }
 .pf-size-row .guilib-number { width: 80px; }
 .pf-form-buttons { display: flex; justify-content: flex-end; gap: 4px; margin-top: 6px; }
+.pf-problems { margin-top: 6px; padding: 4px 6px; border-radius: 3px; border: 1px solid var(--bad-border); background-color: var(--card); }
+.pf-problems-title { color: var(--bad); font-weight: 600; }
+.pf-problem-player { margin-top: 3px; }
+.pf-problem-name { color: var(--text-strong); font-weight: 600; }
+.pf-problem { margin-left: 6px; color: var(--text-soft); }
 
 .pf-dialog { width: 180px; }
 .pf-dialog.pf-report-dialog { width: 240px; }
@@ -434,15 +432,17 @@ button.primary:disabled { background-color: var(--disabled); border-color: var(-
 
 /* ---- tour ---- */
 .pf-tour { position: fixed; inset: 0; }
+/* Four dims cover the screen around the hole. A box-shadow spread is capped at 127.5px in GuiLib, so it can not dim the whole screen */
+.pf-tour-dim, .pf-tour-hole, .pf-tour-ring { position: fixed; transition: left 150ms, top 150ms, width 150ms, height 150ms; }
+.pf-tour-dim { background-color: var(--backdrop); }
+/* The hole clips the shadow of its child to the hole, so the shadow only dims the corners outside the rounded ring */
+.pf-tour-hole { overflow: hidden; }
+.pf-tour-corners { width: 100%; height: 100%; border-radius: 3px; box-shadow: 0 0 0 4px var(--backdrop); }
 .pf-tour-ring {
-    position: fixed;
     border: 1px solid var(--accent);
     border-radius: 3px;
-    /* The dim is a shadow far past the screen edges, so it follows the rounded corners of the ring */
-    box-shadow: 0 0 6px var(--accent-soft), 0 0 0 4000px var(--backdrop);
-    transition: left 150ms, top 150ms, width 150ms, height 150ms;
+    box-shadow: 0 0 6px var(--accent-soft);
 }
-.pf-tour-closed { border-color: var(--backdrop); border-radius: 0; box-shadow: 0 0 0 4000px var(--backdrop); }
 .pf-tour-start, .pf-tour-tip {
     padding: 6px 8px;
     background-color: var(--panel);

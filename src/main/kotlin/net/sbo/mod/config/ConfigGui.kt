@@ -13,6 +13,7 @@ import net.sbo.guilib.core.dsl.h2
 import net.sbo.guilib.core.dsl.header
 import net.sbo.guilib.core.dsl.img
 import net.sbo.guilib.core.dsl.input
+import net.sbo.guilib.core.dsl.modal
 import net.sbo.guilib.core.dsl.multiSelect
 import net.sbo.guilib.core.dsl.numberInput
 import net.sbo.guilib.core.dsl.scroll
@@ -43,16 +44,41 @@ object ConfigGui {
      * @param whatsNew the What's New page, opened first when it asks for that and there is no [page] or [query]
      * @param page the category to open on, the home page when null
      * @param query typed into the search
+     * @param focus the setting to scroll to and mark. Its category opens unless [page] is given
+     * @param escapeBack Escape runs [onBack] instead of closing the screen
      */
-    fun open(config: Config, title: String, onBack: (() -> Unit)? = null, whatsNew: WhatsNew? = null, page: Category? = null, query: String = "") {
-        GuiLib.open(app(config, title, onBack, whatsNew, page, query), STYLES, title)
+    fun open(
+        config: Config,
+        title: String,
+        onBack: (() -> Unit)? = null,
+        whatsNew: WhatsNew? = null,
+        page: Category? = null,
+        query: String = "",
+        focus: ConfigElement? = null,
+        escapeBack: Boolean = false,
+    ) {
+        val start = page ?: focus?.let { categoryOf(config, it) }
+        GuiLib.open(app(config, title, onBack, whatsNew, start, query, focus, escapeBack), STYLES, title)
     }
+
+    /** The setting with the id [id] anywhere in [config]. Null when there is none. */
+    fun find(config: Category, id: String): ConfigEntry<*>? =
+        config.elements.firstOrNull { it is ConfigEntry<*> && it.id == id } as ConfigEntry<*>?
+            ?: config.children.firstNotNullOfOrNull { find(it, id) }
 
     fun screen(config: Config, title: String, onBack: (() -> Unit)? = null, whatsNew: WhatsNew? = null): GuiLibScreen =
         GuiLib.screen(app(config, title, onBack, whatsNew), STYLES, title)
 
-    private fun app(config: Config, title: String, onBack: (() -> Unit)?, whatsNew: WhatsNew?, page: Category? = null, query: String = "") =
-        component(title) { App(AppProps(config, onBack, whatsNew?.takeIf { it.hits.isNotEmpty() }, page, query)) }
+    private fun app(
+        config: Config,
+        title: String,
+        onBack: (() -> Unit)?,
+        whatsNew: WhatsNew?,
+        page: Category? = null,
+        query: String = "",
+        focus: ConfigElement? = null,
+        escapeBack: Boolean = false,
+    ) = component(title) { App(AppProps(config, onBack, whatsNew?.takeIf { it.hits.isNotEmpty() }, page, query, focus, escapeBack)) }
 }
 
 private class Ui(
@@ -64,17 +90,31 @@ private class Ui(
     val toggle: (String) -> Unit,
     /** Opens [StringsEntry] in the big editor. */
     val edit: (StringsEntry) -> Unit,
+    /** Runs the action right away, or after the player accepted the [ConfigEntry.warning] when there is one. */
+    val confirm: (ConfigEntry<*>, () -> Unit) -> Unit,
 )
+
+private class PendingWarning(val entry: ConfigEntry<*>, val accept: () -> Unit)
 
 private val UiContext = createContext<Ui?>(null, "ConfigUi")
 
 /**
  * @property startPage the category shown first, the home page when null
  * @property startQuery typed into the search when the screen opens
+ * @property focus the setting scrolled to and marked when the screen opens
+ * @property escapeBack Escape runs onBack instead of closing the screen
  */
-private data class AppProps(val config: Config, val onBack: (() -> Unit)?, val whatsNew: WhatsNew?, val startPage: Category?, val startQuery: String)
+private data class AppProps(
+    val config: Config,
+    val onBack: (() -> Unit)?,
+    val whatsNew: WhatsNew?,
+    val startPage: Category?,
+    val startQuery: String,
+    val focus: ConfigElement? = null,
+    val escapeBack: Boolean = false,
+)
 
-private val App = component<AppProps>("ConfigApp") { (config, onBack, whatsNew, startPage, startQuery) ->
+private val App = component<AppProps>("ConfigApp") { (config, onBack, whatsNew, startPage, startQuery, focus, escapeBack) ->
     val hasGeneral = config.elements.isNotEmpty()
     // null is the home page with every category below each other
     var page by useState(startPage)
@@ -85,6 +125,7 @@ private val App = component<AppProps>("ConfigApp") { (config, onBack, whatsNew, 
     var query by useState(startQuery)
     var target by useState<ConfigElement?>(null)
     var editing by useState<StringsEntry?>(null)
+    var warning by useState<PendingWarning?>(null)
     var collapsed by useState<Set<String>>(DataManager.sboData.collapsedSettings.toSet())
     val revision = useState(0)
     val body = useElementRef()
@@ -124,6 +165,7 @@ private val App = component<AppProps>("ConfigApp") { (config, onBack, whatsNew, 
             collapsed = collapsed,
             toggle = { key -> setCollapsed(if (key in collapsed) collapsed - key else collapsed + key) },
             edit = { editing = it },
+            confirm = { entry, action -> if (entry.warning == null) action() else warning = PendingWarning(entry, action) },
         )
     }
     val hits = useMemo(query, revision.value) { search(config, query) }
@@ -132,6 +174,8 @@ private val App = component<AppProps>("ConfigApp") { (config, onBack, whatsNew, 
     // Typing and dragging only save when the screen closes
     useEffect { onCleanup { config.save() } }
     useEscapeBack(searching) { query = "" }
+    useEscapeBack(escapeBack && onBack != null && !searching) { onBack?.invoke() }
+    useEffect { focus?.let(ui.jump) }
     useEffect(page, searching, showNew) { body.current?.scrollTop = 0f }
     useEffect(showNew) {
         if (!showNew) return@useEffect
@@ -227,6 +271,22 @@ private val App = component<AppProps>("ConfigApp") { (config, onBack, whatsNew, 
                     ui.changed()
                 })
             }
+
+            val pending = warning
+            modal(open = pending != null, onClose = { warning = null }, className = "cfg-warning") {
+                if (pending != null) {
+                    div(className = "cfg-warning-title") { +"⚠ Use at your own risk" }
+                    description(pending.entry.warning.orEmpty(), "cfg-warning-text")
+                    div(className = "cfg-warning-text") { +"SBO does not guarantee that you won't get banned for using ${pending.entry.name}." }
+                    div(className = "cfg-warning-buttons") {
+                        button(className = "cfg-button", onClick = { warning = null }) { +"Cancel" }
+                        button(className = "cfg-button cfg-warning-accept", onClick = {
+                            warning = null
+                            pending.accept()
+                        }) { +"I understand" }
+                    }
+                }
+            }
         }
     }
 }
@@ -260,7 +320,8 @@ private fun NodeBuilder.whatsNewPage(whatsNew: WhatsNew, revision: Int, ui: Ui) 
     if (toggles.isNotEmpty()) {
         div(className = "cfg-new-actions") {
             button(className = "cfg-button", title = "Turn every new feature below on", onClick = {
-                toggles.forEach { switchTo(it, true) }
+                // Settings with a warning are only turned on one at a time, after their popup
+                toggles.forEach { if (it.warning == null) switchTo(it, true) }
                 ui.changed()
             }) { +"Enable all" }
             button(className = "cfg-button", title = "Turn every new feature below off", onClick = {
@@ -414,7 +475,7 @@ private val Row = component<RowProps>("ConfigRow") { (element, _, highlighted, h
     val ui = useContext(UiContext) ?: return@component
 
     // Locked while a setting from depends(...) is off
-    val locked = element is ConfigEntry<*> && !element.requirementsMet
+    val locked = element is ConfigEntry<*> && !element.requirementsMet(ignoreMasterToggle = true)
     val classes = listOfNotNull("cfg-row", "highlighted".takeIf { highlighted }, "locked".takeIf { locked }).joinToString(" ")
     div(className = classes, id = rowId(element)) {
         div(className = "cfg-row-text") {
@@ -429,6 +490,12 @@ private val Row = component<RowProps>("ConfigRow") { (element, _, highlighted, h
             }
             val text = rowDescription(element)
             if (text.isNotEmpty()) description(text, "cfg-row-description")
+            (element as? ConfigEntry<*>)?.caution?.let { caution ->
+                div(className = "cfg-row-caution") {
+                    img(src = "sbo:ui/config/caution.svg", className = "cfg-row-caution-icon")
+                    span { +caution }
+                }
+            }
             // Only while it can't be used, otherwise it's just noise
             if (locked) needs(element, ui)
         }
@@ -451,14 +518,15 @@ private fun NodeBuilder.needs(entry: ConfigEntry<*>, ui: Ui) {
         +"Needs: "
         entry.requirements.forEachIndexed { i, requirement ->
             if (i > 0) +", "
+            val met = requirement.isMet(ignoreMasterToggle = true)
             val conditions = requirement.conditions.mapNotNull { condition -> condition.entry?.let { condition to it } }
             if (requirement.any && conditions.size > 1) +"one of "
             conditions.forEachIndexed { j, (condition, required) ->
                 if (j > 0) +if (requirement.any) " or " else ", "
                 val state = when {
-                    condition.met -> "ok"
+                    condition.isMet(ignoreMasterToggle = true) -> "ok"
                     // In a met "one of" the others don't need to change
-                    requirement.met -> "idle"
+                    met -> "idle"
                     else -> "missing"
                 }
                 val label = listOf(required.name, condition.state).asSequence().filter { it.isNotEmpty() }.joinToString(" ")
@@ -486,8 +554,12 @@ private fun rowDescription(element: ConfigElement) = when (element) {
 private fun NodeBuilder.control(entry: ConfigEntry<*>, ui: Ui, refresh: () -> Unit, locked: Boolean) {
     when (entry) {
         is BooleanEntry -> switch(checked = entry.value, disabled = locked, onChange = {
-            entry.set(it.checked)
-            ui.changed()
+            val on = it.checked
+            fun apply() {
+                entry.set(on)
+                ui.changed()
+            }
+            if (on) ui.confirm(entry, ::apply) else apply()
         })
         is NumberEntry<*> -> number(entry, ui, refresh)
         is ColorEntry -> colorInput(value = entry.value, alpha = entry.allowAlpha, onChange = {
@@ -499,7 +571,7 @@ private fun NodeBuilder.control(entry: ConfigEntry<*>, ui: Ui, refresh: () -> Un
             refresh()
         })
         is StringsEntry -> strings(entry, ui, refresh)
-        is KeybindEntry -> KeybindControl(KeybindProps(entry, entry.value, entry.conflicts(), locked, ui.changed))
+        is KeybindEntry -> KeybindControl(KeybindProps(entry, entry.value, entry.conflicts(), locked, ui.changed, ui.confirm))
         is ChoiceEntry -> {
             val options = entry.options()
             select(value = entry.value, className = "cfg-select", onChange = { event ->
@@ -617,18 +689,23 @@ private data class KeybindProps(
     val conflicts: List<String>,
     val locked: Boolean,
     val changed: () -> Unit,
+    val confirm: (ConfigEntry<*>, () -> Unit) -> Unit,
 )
 
 /** The key of a [KeybindEntry]: click it, then press a key or click it again with a mouse button. Escape unbinds. */
-private val KeybindControl = component<KeybindProps>("ConfigKeybind") { (entry, value, conflicts, locked, changed) ->
+private val KeybindControl = component<KeybindProps>("ConfigKeybind") { (entry, value, conflicts, locked, changed, confirm) ->
     var listening by useState(false)
     // The click after binding the left button must not start listening again
     val boundByClick = useRef(false)
 
     fun bind(key: InputConstants.Key) {
         listening = false
-        entry.set(key.name)
-        changed()
+        fun apply() {
+            entry.set(key.name)
+            changed()
+        }
+        // Only binding an unbound key asks, changing or unbinding it doesn't
+        if (key != InputConstants.UNKNOWN && value == KeybindEntry.UNBOUND) confirm(entry, ::apply) else apply()
     }
 
     div(className = "cfg-keybind") {

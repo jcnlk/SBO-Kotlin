@@ -6,6 +6,7 @@ on:
       - main
     paths: &build-paths
       - ".github/workflows/build.yml"
+      - "build-logic/**"
       - "event-processor/**"
       - "gradle/**"
       - "src/**"
@@ -52,7 +53,7 @@ jobs:
           cache-read-only: ${{ github.event_name != 'push' }}
 
       - name: Build Mod
-        run: ./gradlew build --build-cache --stacktrace
+        run: ./gradlew build -PenableTests=true --build-cache --stacktrace
 
       - name: Upload 26.1.2 JAR
         if: ${{ !cancelled() && (github.event_name != 'pull_request' || failure()) }}

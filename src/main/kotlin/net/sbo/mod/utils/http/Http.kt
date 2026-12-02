@@ -47,14 +47,14 @@ object Http {
     // Bodies are read into memory, the biggest one (Hypixel bazaar) is about 4 MB
     private const val MAX_BODY_BYTES = 10 * 1024 * 1024
 
-    private val CLIENT = RefreshingHttpClient {
+    private val CLIENT = createRefreshingHttpClient {
         executor(EXECUTOR)
         connectTimeout(Duration.ofMillis(CONNECT_TIMEOUT))
         followRedirects(HttpClient.Redirect.NORMAL)
     }
 
     // The JDK keeps own headers on redirects, so requests with an SBO key or session never follow one.
-    private val NO_REDIRECT_CLIENT = RefreshingHttpClient {
+    private val NO_REDIRECT_CLIENT = createRefreshingHttpClient {
         executor(EXECUTOR)
         connectTimeout(Duration.ofMillis(CONNECT_TIMEOUT))
         followRedirects(HttpClient.Redirect.NEVER)
@@ -73,6 +73,7 @@ object Http {
     private var http3Tainted = false
 
     /** The real time even when the PC clock is wrong, the PC clock until the first response from one of the [TIME_HOSTS]. */
+    @Suppress("NoWallClockTime") // Apply the HTTP Date offset to the same local clock it was measured against.
     fun serverTimeMillis(): Long = System.currentTimeMillis() + clockOffsetMillis
 
     private fun updateClockOffset(host: String?, date: String?) {
@@ -83,6 +84,7 @@ object Http {
         } catch (_: Exception) {
             return
         }
+        @Suppress("NoWallClockTime") // Measure the difference between the local clock and the server Date header.
         val offset = (server - System.currentTimeMillis()).let {
             // The header has whole seconds and the request takes a moment, a clock this close is left as it is
             if (abs(it) < 5_000) 0L else it

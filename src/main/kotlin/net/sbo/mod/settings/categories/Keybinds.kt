@@ -34,11 +34,18 @@ object Keybinds : Category("Keybinds") {
     var sphinxSolverKey by keybind {
         this.name = literal("Sphinx Answer ⚠")
         this.description = literal("Clicks the correct sphinx answer. §c⚠ USE AT YOUR OWN RISK ⚠")
+        this.warning = "The key clicks the sphinx answer for you. Hypixel could see that as a macro."
     }
 
     var clearRareMobWorldWaypointsKey by keybind {
         this.name = literal("Clear Rare Mob and World Waypoints")
         this.description = literal("Removes every rare mob and world waypoint.")
+    }
+
+    var dianaGuideKey by keybind {
+        this.name = literal("Diana Guide")
+        this.since = "0.8.1-beta.1"
+        this.description = literal("Opens the Diana guide (/sboguide) with your gear next to the guide, pet rules and tips.")
     }
 
     init {

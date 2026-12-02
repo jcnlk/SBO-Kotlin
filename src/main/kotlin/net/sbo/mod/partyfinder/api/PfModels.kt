@@ -116,7 +116,12 @@ data class PartyOption(
 data class OptionValue(val id: String, val label: String = id)
 
 @Serializable
-data class RoleDef(val id: String, val label: String = id)
+data class RoleDef(
+    val id: String,
+    val label: String = id,
+    /** How much one player of this role counts towards the roleWeightLimit of the subcategory, e.g. the eyes they place. */
+    val weight: Int = 0
+)
 
 @Serializable
 data class CategoryDef(
@@ -146,12 +151,19 @@ data class SubcategoryDef(
     /** Replaces the roles of the category when set. */
     val roles: List<RoleDef>? = null,
     val roleLimit: Int? = null,
+    /** The highest total weight of all roles in one party, the leader's role included. */
+    val roleWeightLimit: Int? = null,
     val maxSize: Int? = null,
     val event: String? = null,
     val open: Boolean = true,
     val opensAt: Long? = null,
     /** Parties can be created, also shortly before the event starts; null from older backends */
     val createOpen: Boolean? = null,
+    /** Open according to the SkyBlock calendar alone, so the event surely runs. open can also cover bonus time around holidays. */
+    val calendarOpen: Boolean = false,
+    val calendarOpensAt: Long? = null,
+    /** When that window ends, only set while it is open and the end is known. */
+    val calendarClosesAt: Long? = null,
     // How this kind of party works, shown above the list and the create form
     val info: String? = null
 )
@@ -234,7 +246,9 @@ data class PartyBody(
     val note: String = "",
     val reqs: Map<String, JsonElement> = emptyMap(),
     val options: Map<String, String> = emptyMap(),
-    val roles: RolesBody = RolesBody()
+    val roles: RolesBody = RolesBody(),
+    /** A failed update leaves the listing as it was. */
+    val keepOnFail: Boolean? = null
 )
 
 @Serializable
@@ -268,6 +282,9 @@ data class CheckScope(val subType: String, val options: Map<String, String>? = n
 /** Send either uuid or name. A uuid only works with a valid SBO key. */
 @Serializable
 data class OwnStatsBody(val uuid: String? = null, val name: String? = null, val refresh: Boolean? = null, val items: Boolean? = null)
+
+@Serializable
+data class ProfileBody(val profileId: String)
 
 /** Send either uuids or names, at most 5 players. */
 @Serializable
@@ -304,6 +321,10 @@ data class PlayerStats(
     val byOption: Map<String, Map<String, Map<String, Map<String, Map<String, JsonElement>>>>> = emptyMap(),
     val reported: Map<String, ReportedStat> = emptyMap(),
     val tracking: TrackingData? = null,
+    /** Every Hypixel API setting the player turned off, e.g. inventory, skills, banking, vault. */
+    val apisOff: List<String> = emptyList(),
+    /** API part to when its data was loaded, for parts the player turned off after SBO last saw them. */
+    val oldData: Map<String, Long> = emptyMap(),
     val stale: Boolean = false
 ) {
     /** The stats of one party target with its fields, like the member check returns them. */
@@ -397,5 +418,20 @@ data class BphReport(
     val modified: Boolean,
     /** The tracker file was changed outside of SBO. */
     val edited: Boolean,
-    val mods: List<String> = emptyList()
+    val mods: List<String> = emptyList(),
+    /** The same for each SkyBlock profile of the event, the SBO server judges them one by one. The fields above add them up. */
+    val profiles: List<BphProfileReport> = emptyList(),
+)
+
+/** One SkyBlock profile's event tracker in [BphReport.profiles]. */
+@Serializable
+data class BphProfileReport(
+    /** Profile id without dashes, or "unassigned" for the trackers from before the profiles. */
+    val id: String,
+    /** The name Hypixel shows, like Papaya, once SBO saw it. */
+    val name: String? = null,
+    val burrows: Long,
+    val playtimeMs: Long,
+    val resetCount: Int,
+    val edited: Boolean,
 )

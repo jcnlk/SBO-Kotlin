@@ -7,7 +7,6 @@ import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.entity.player.Player
 import net.sbo.mod.SBOKotlin.mc
-import net.sbo.mod.SBOKotlin.logger
 import net.sbo.mod.diana.tracker.Tracker
 import net.sbo.mod.settings.categories.RareMobs
 import net.sbo.mod.utils.game.World.isValidEntityInHub
@@ -35,6 +34,8 @@ import net.sbo.mod.utils.Player as SboPlayer
 import net.sbo.mod.utils.TextUtil
 
 object DianaMobDetect {
+    private val cocoonedMobRegex = Regex("^§a§lCAUGHT!.*?You cocooned a (?<name>.+?)!.*$")
+
     private const val MYTHO_MOB_TYPE_CHAR = ""
 
     private const val ANNOUNCE_DELAY_MS = 5_000L
@@ -140,7 +141,7 @@ object DianaMobDetect {
         return null
     }
 
-    private fun parseStarFromName(name: String): Boolean = name.contains("") || name.contains("✯") // mf rework update changes the shuriken icon to depend on resourcepack. still check for legacy since that's only on alpha and to keep compatibility with RitualPractice
+    private fun parseStarFromName(name: String): Boolean = name.contains("") || name.contains("✯") // mf rework update changed the shuriken icon to depend on resourcepack. still check for legacy to keep compatibility with RitualPractice
 
     private fun shouldAlertForMob(name: String) = RareMob.fromName(name) != null && (RareMobs.hpAlert > 0.0 || RareMobs.soundHpAlert > 0.0)
 
@@ -190,7 +191,7 @@ object DianaMobDetect {
         }
 
         Register.onChatMessage(
-            Regex("^§a§lCAUGHT!.*?You cocooned a (?<name>.+?)!.*$")
+            cocoonedMobRegex
         ) { _, matchResult ->
             val name = matchResult.groups["name"]?.value ?: return@onChatMessage
             val cleanName = name.removeFormatting()
@@ -464,7 +465,14 @@ object DianaMobDetect {
         val playerPos = SboPlayer.getLastPosition()
         val groundedPos = WaypointManager.floorToGround(playerPos)
 
-        val waypoint = WaypointManager.addRareMobWaypoint("", groundedPos, mobType, mobDisplayName, true)
+        val waypoint = WaypointManager.addRareMobWaypoint(
+            player = SboPlayer.getName().orEmpty(),
+            pos = groundedPos,
+            mobType = mobType,
+            mobDisplayName = mobDisplayName,
+            isOwnSpawn = true,
+            showOwner = false
+        )
 
         if (mobType == RareMob.SPHINX && waypoint != null) {
             // After spawning, the stale removal can remove Sphinx waypoint for a self spawn, because it's pending question answer. It would then proceed to re-add it from world-scan, which triggered double rare mob title and custom sound. This fixes it by adding the rare mob here earlier and persisting the rare mob waypoint through the question phase, which makes the world-scan's existing.any check return early, and stale mob removal to not remove this waypoint, preventing duplicate title and sounds.
@@ -506,24 +514,13 @@ object DianaMobDetect {
     }
 
     /**
-     * Returns confirmed, active rare Diana mob nametag armor stands.
+     * Returns confirmed rare Diana mob nametag armor stands regardless of waypoint receive settings.
      */
-    internal fun getTrackedRareMobs(): List<Pair<ArmorStand, RareMob>> {
-        return tracked.values.mapNotNull { stand ->
-            val name = stand.customName?.formattedString() ?: return@mapNotNull null
-            val mobType = RareMob.fromName(name) ?: return@mapNotNull null
-
-            if (mobType !in RareMobs.ReceiveMobs) return@mapNotNull null
-
-            stand to mobType
-        }
-    }
-
-    internal fun getTrackedRareMobEntities(): List<Pair<ArmorStand, String>> =
+    internal fun getTrackedRareMobs(): List<Pair<ArmorStand, RareMob>> =
         tracked.values.mapNotNull { stand ->
             val name = stand.customName?.formattedString() ?: return@mapNotNull null
             val mob = RareMob.fromName(name) ?: return@mapNotNull null
-            stand to mob.display
+            stand to mob
         }
 
     internal fun getKnownDianaMobEntityIds(): IntOpenHashSet =

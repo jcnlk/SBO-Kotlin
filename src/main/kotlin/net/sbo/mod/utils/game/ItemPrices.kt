@@ -1,6 +1,7 @@
 package net.sbo.mod.utils.game
 
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 import kotlin.math.roundToLong
 import net.sbo.mod.SBOKotlin
 import net.sbo.mod.overlays.DianaLoot
@@ -18,7 +19,8 @@ import net.sbo.mod.utils.math.NumberUtil.formatNumber
 /** Item prices from the bazaar, the auction house and NPCs. */
 object ItemPrices {
     private var priceDataAh: Map<String, Long> = emptyMap()
-    private var lastAhFetch = 0L
+    private val AH_RETRY_NANOS = TimeUnit.MINUTES.toNanos(1)
+    private var lastAhFetchNanos: Long? = null
     private var priceDataBazaar: HypixelBazaarResponse? = null
 
     fun init() {
@@ -41,7 +43,8 @@ object ItemPrices {
     // AH prices load once at startup and then every 30 minutes, so a failed first load is retried on the next join
     @SboEvent
     fun onWorldChange(event: WorldChangeEvent) {
-        if (priceDataAh.isEmpty() && System.currentTimeMillis() - lastAhFetch > 60_000) updateAhPrices()
+        val lastFetch = lastAhFetchNanos
+        if (priceDataAh.isEmpty() && (lastFetch == null || System.nanoTime() - lastFetch > AH_RETRY_NANOS)) updateAhPrices()
     }
 
     private fun updateItemPriceInfo() {
@@ -60,7 +63,7 @@ object ItemPrices {
     }
 
     private fun updateAhPrices() {
-        lastAhFetch = System.currentTimeMillis()
+        lastAhFetchNanos = System.nanoTime()
         SboApi.ahItems()
             .toJson<List<Map<String, Map<String, Long>>>>(true) { json ->
                 priceDataAh = json.asSequence().flatMap { it.entries }.associate { it.key to it.value["price"]!! }
@@ -68,6 +71,12 @@ object ItemPrices {
             }.error { error ->
                 SBOKotlin.logger.error("Unexpected error while fetching AH item prices", error)
             }
+    }
+
+    /** Whether the item is sold on the bazaar. Looting 7 is, under its new id. False before the bazaar was loaded. */
+    fun onBazaar(sbId: String): Boolean {
+        val products = priceDataBazaar?.products ?: return false
+        return sbId == "LOOTING_7" || products.containsKey(sbId)
     }
 
     fun getItemPrice(sbId: String, amount: Int = 1): Long {
@@ -82,14 +91,23 @@ object ItemPrices {
             else -> sbId
         }
 
-        val bzProduct = priceDataBazaar?.products?.get(id)
+        val products = priceDataBazaar?.products
+        // Hypixel moved Looting 7 to ENCHANTMENT_LOOTING_NEW_7, the old id is a leftover without orders.
+        // Kept as fallback in case they rename the new one back.
+        val bzProduct = if (sbId == "LOOTING_7") {
+            listOf("ENCHANTMENT_LOOTING_NEW_7", id).mapNotNull { products?.get(it) }
+                .firstOrNull { it.quick_status.buyPrice > 0 || it.quick_status.sellPrice > 0 }
+        } else {
+            products?.get(id)
+        }
         val bazaarPrice = if (Trackers.bazaarSettingDiana == Trackers.BazaarPrice.INSTASELL) {
             bzProduct?.quick_status?.sellPrice ?: 0.0
         } else {
             bzProduct?.quick_status?.buyPrice ?: 0.0
         }
 
-        val ahPrice = priceDataAh[id]?.toDouble() ?: 0.0
+        // Looting 7 is bazaar only, its /ahItems entry is just for older mod versions and would override the bazaar setting
+        val ahPrice = if (sbId == "LOOTING_7") 0.0 else priceDataAh[id]?.toDouble() ?: 0.0
         val npcPrice = npcSellValueMap[id]?.toDouble() ?: 0.0
 
         val preferNpc =

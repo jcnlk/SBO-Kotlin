@@ -2,8 +2,10 @@ package net.sbo.mod.diana.automation
 
 import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket
 import net.minecraft.world.InteractionHand
+import net.minecraft.world.InteractionResult
 import net.minecraft.world.item.ItemStack
 import net.sbo.mod.SBOKotlin
+import net.sbo.mod.diana.guesses.PreciseGuessBurrow
 import net.sbo.mod.settings.categories.Burrows
 import net.sbo.mod.settings.categories.Warps
 import net.sbo.mod.utils.events.annotations.SboEvent
@@ -14,6 +16,7 @@ import net.sbo.mod.utils.events.impl.game.TickEvent
 import net.sbo.mod.utils.events.impl.game.WorldChangeEvent
 import net.sbo.mod.utils.game.ItemLookup
 import net.sbo.mod.utils.game.World
+import net.sbo.mod.utils.game.isDianaSpade
 import net.sbo.mod.utils.math.SboVec
 import net.sbo.mod.utils.waypoint.WaypointManager
 import java.time.Duration
@@ -22,6 +25,7 @@ object DianaAutomation {
     private val arrowGuessSettleTime = Duration.ofMillis(100)
     private val preciseGuessSettleTime = Duration.ofMillis(250)
     private val targetLifetime = Duration.ofSeconds(3)
+    private val spadeCooldown = Duration.ofMillis(750)
     private val spadeResultTimeout = Duration.ofMillis(1200)
 
     private data class PendingTarget(
@@ -41,6 +45,7 @@ object DianaAutomation {
     )
 
     private var pendingTarget: PendingTarget? = null
+    private var spadeRequestedAtNs: Long? = null
     private var spadeFallback: SpadeFallback? = null
     private var lastAirSpadeUseNs = 0L
     private var lastAutoUseSpadeNs = 0L
@@ -60,13 +65,14 @@ object DianaAutomation {
         if (Warps.autoWarp && pendingTarget?.source == DianaTargetSource.RARE_MOB &&
             event.source != DianaTargetSource.RARE_MOB) return
         if (event.source == DianaTargetSource.ARROW_GUESS && event.pos == null) {
-            handleFailedArrowGuess()
+            requestSpadeUse()
             return
         }
         if (!Warps.autoWarp) return
 
         when (event.source) {
             DianaTargetSource.RARE_MOB -> {
+                spadeRequestedAtNs = null
                 spadeFallback = null
                 lastAirSpadeUseNs = 0L
                 queueTarget(event.source, event.pos ?: return)
@@ -76,11 +82,10 @@ object DianaAutomation {
         }
     }
 
-    fun handleFailedArrowGuess() {
+    internal fun requestSpadeUse() {
         if (!Warps.autoUseSpade || !Burrows.spadeGuess) return
-        if (useSpade() && Warps.autoWarp) {
-            spadeFallback = SpadeFallback(System.nanoTime())
-        }
+        if (Warps.autoWarp && pendingTarget?.source == DianaTargetSource.RARE_MOB) return
+        if (spadeRequestedAtNs == null) spadeRequestedAtNs = System.nanoTime()
     }
 
     private fun handleSpadeGuess(pos: SboVec) {
@@ -105,14 +110,23 @@ object DianaAutomation {
 
     @SboEvent
     fun onTick(event: TickEvent) {
-        if (!Warps.autoWarp || World.getWorld() != "Hub") {
+        if (World.getWorld() != "Hub") {
             pendingTarget = null
+            spadeRequestedAtNs = null
             spadeFallback = null
             return
         }
 
         val now = System.nanoTime()
+        handleSpadeRequest(now)
+        if (!Warps.autoWarp) {
+            pendingTarget = null
+            spadeFallback = null
+            return
+        }
+
         handleSpadeTimeout(now)
+        if (spadeRequestedAtNs != null || spadeFallback != null) return
 
         val target = pendingTarget ?: return
         if (now - target.updatedAtNs > targetLifetime.toNanos()) {
@@ -156,17 +170,21 @@ object DianaAutomation {
         spadeFallback = null
     }
 
-    private fun isSpade(stack: ItemStack): Boolean = when (ItemLookup(stack).sbId) {
-        "ANCESTRAL_SPADE", "ARCHAIC_SPADE", "DEIFIC_SPADE" -> true
-        else -> false
+    private fun handleSpadeRequest(now: Long) {
+        val requestedAt = spadeRequestedAtNs ?: return
+        if (!Warps.autoUseSpade || !Burrows.spadeGuess || now - requestedAt >= spadeResultTimeout.toNanos()) {
+            spadeRequestedAtNs = null
+            return
+        }
+        if (now - lastAutoUseSpadeNs < spadeCooldown.toNanos() || PreciseGuessBurrow.isSpadeTrailActive(now)) return
+
+        spadeRequestedAtNs = null
+        if (useSpade(now) && Warps.autoWarp) spadeFallback = SpadeFallback(now)
     }
 
-    private fun useSpade(): Boolean {
-        if (World.getWorld() != "Hub") return false
+    private fun isSpade(stack: ItemStack): Boolean = ItemLookup(stack).isDianaSpade()
 
-        val now = System.nanoTime()
-        if (now - lastAutoUseSpadeNs < Duration.ofMillis(750).toNanos()) return false
-
+    private fun useSpade(now: Long): Boolean {
         val client = SBOKotlin.mc
         if (SBOKotlin.mc.screen != null) return false
         val player = client.player ?: return false
@@ -182,9 +200,9 @@ object DianaAutomation {
             player.connection.send(ServerboundSetCarriedItemPacket(spadeSlot))
         }
 
+        if (gameMode.useItem(player, InteractionHand.MAIN_HAND) == InteractionResult.FAIL) return false
         lastAutoUseSpadeNs = now
         lastAirSpadeUseNs = now
-        gameMode.useItem(player, InteractionHand.MAIN_HAND)
         //#if MC > 26.2
         //$$ player.swing(InteractionHand.MAIN_HAND, player.mainHandItem.interactAnimation, false)
         //#else
@@ -196,6 +214,7 @@ object DianaAutomation {
     @SboEvent
     fun onWorldChange(event: WorldChangeEvent) {
         pendingTarget = null
+        spadeRequestedAtNs = null
         spadeFallback = null
         lastAirSpadeUseNs = 0L
         lastWarpedTarget = null

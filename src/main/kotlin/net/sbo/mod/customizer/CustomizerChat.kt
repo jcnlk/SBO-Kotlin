@@ -7,6 +7,7 @@ import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.Style
 import net.minecraft.util.FormattedCharSequence
 import net.sbo.mod.SBOKotlin.mc
+import net.sbo.mod.customizer.CustomizerEffects.animationTimeMillis
 import net.sbo.mod.customizer.CustomizerEffects.changesAt
 import net.sbo.mod.customizer.CustomizerRecolor.colorsMove
 import net.sbo.mod.customizer.CustomizerRecolor.isNameChar
@@ -34,7 +35,8 @@ import java.util.WeakHashMap
 internal object CustomizerChat {
     /** The sender stands before the first ": " of a chat line: "[296] [MVP+] Name: hi", "Party > Name: hi", "From Name: hi". */
     private const val MAX_SENDER_LENGTH = 80
-    private val WORD = Regex("[A-Za-z0-9_]{1,16}")
+    // The name right before the colon, so a sentence such as "[SBO] Name doesn't meet the requirements: ..." has no sender.
+    private val SENDER = Regex("(?<![A-Za-z0-9_])([A-Za-z0-9_]{1,16})\\s*$")
     /** A whole word, so the end of a longer word never reads as a name. */
     private val MENTION = Regex("[A-Za-z0-9_]+")
 
@@ -107,7 +109,7 @@ internal object CustomizerChat {
         val line = animatedLines[text] ?: return null
         return safe(null) {
             val message = line.message
-            val frame = System.currentTimeMillis() / CHAT_FRAME_MS
+            val frame = animationTimeMillis() / CHAT_FRAME_MS
             synchronized(message) {
                 if (message.frame != frame || message.width != line.width) {
                     val decorated = decorateChatOf(message.original, animate = true)
@@ -127,7 +129,7 @@ internal object CustomizerChat {
         val plain = ChatFormatting.stripFormatting(line.string) ?: return line
         if (LOGO in plain) return line
         val colon = plain.indexOf(": ").takeIf { it in 1..MAX_SENDER_LENGTH }
-        val sender = colon?.let { end -> WORD.findAll(plain.take(end)).map { it.value }.firstOrNull(::shownInChat) }
+        val sender = colon?.let { end -> senderOf(plain.take(end)) }
         val wanted = wantedNames()
         var out = line
         if (wanted != null) {
@@ -138,6 +140,9 @@ internal object CustomizerChat {
         return out
     }
 
+    private fun senderOf(beforeColon: String): String? =
+        SENDER.find(beforeColon)?.groupValues?.get(1)?.takeIf(::shownInChat)
+
     /** Which names inside a message get their look, null while names in messages are off. */
     private fun wantedNames(): ((String) -> Boolean)? = when (DataManager.sboData.customizerNamesInChat) {
         NAMES_ALL -> ::shownInChat
@@ -145,8 +150,11 @@ internal object CustomizerChat {
         else -> null
     }
 
-    private fun shownInChat(name: String): Boolean =
-        name.length <= 16 && (name.lowercase() in byName || name.lowercase() in chatTags) && shown(showInChat, name)
+    private fun shownInChat(name: String): Boolean {
+        if (name.length > 16) return false
+        val lowercaseName = name.lowercase()
+        return (lowercaseName in byName || lowercaseName in chatTags) && shown(showInChat, name)
+    }
 
     /** Your own name while you have a customizer or a team tag in chat. */
     private fun ownName(): String? = own()?.name ?: uuidOf(Player.accountUuid())?.let { team[it] }?.name?.takeIf { it.lowercase() in chatTags }

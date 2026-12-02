@@ -22,6 +22,7 @@ internal object BphGuard {
         "net.sbo.mod.diana.tracker.DropAnnouncer",
         "net.sbo.mod.diana.tracker.MayorReset",
         "net.sbo.mod.utils.data.DataManager",
+        "net.sbo.mod.utils.data.ProfileData",
         "net.sbo.mod.utils.data.TrackerSeal",
         "net.sbo.mod.utils.data.configs.diana.DianaItemsData",
         "net.sbo.mod.utils.data.configs.diana.DianaTrackerMayorData",
@@ -40,17 +41,15 @@ internal object BphGuard {
         .also { found = it }
 
     private fun check(): List<String> {
-        val owners = ModConflicts.mixinPackages()
-        fun modOf(mixinClass: String) = owners.entries.filter { mixinClass.startsWith(it.key + ".") }
-            .maxByOrNull { it.key.length }?.value?.metadata?.id ?: mixinClass.substringBeforeLast('.')
-
         // Other mods' mixins leave @MixinMerged on every method they add or change. Loading the class triggers
         // its transformation, so this also sees mixins of classes nothing has touched yet.
         val mods = WATCHED.asSequence().flatMap { name ->
             val type = runCatching { Class.forName(name, false, BphGuard::class.java.classLoader) }.getOrNull()
-                ?: return@flatMap emptyList()
-            type.declaredMethods.mapNotNull { it.getAnnotation(MixinMerged::class.java)?.mixin }
-        }.filterNot { it.startsWith("net.sbo.mod.") }.map(::modOf).distinct().take(MAX_MODS).toList()
+                ?: return@flatMap emptySequence()
+            type.declaredMethods.asSequence().mapNotNull { it.getAnnotation(MixinMerged::class.java)?.mixin }
+        }.filterNot { it.startsWith("net.sbo.mod.") }.distinct().map { mixinClass ->
+            ModConflicts.mixinOwner(mixinClass)?.metadata?.id ?: mixinClass.substringBeforeLast('.')
+        }.distinct().take(MAX_MODS).toList()
 
         if (mods.isNotEmpty()) logger.warn("[SBO] Mods hooking into the burrows per hour tracking: ${mods.joinToString()}")
         return mods

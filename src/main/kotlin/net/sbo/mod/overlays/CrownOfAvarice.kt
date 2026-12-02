@@ -27,7 +27,10 @@ import net.sbo.mod.utils.events.impl.guis.GuiCloseEvent
 import net.sbo.mod.utils.events.impl.guis.GuiOpenEvent
 import net.sbo.mod.utils.game.ItemLookup
 import net.sbo.mod.utils.game.World
+import net.sbo.mod.utils.game.isCrownOfAvarice
 import net.sbo.mod.utils.overlay.isCraftingScreenOpen
+import net.sbo.mod.utils.overlay.mustHaveSpade
+import net.sbo.mod.utils.overlay.onlyInHub
 import net.sbo.mod.utils.render.RenderUtils2D
 import net.sbo.mod.diana.DianaState
 import net.sbo.mod.utils.TextUtil
@@ -52,12 +55,16 @@ object CrownOfAvarice {
         stylesheets = listOf("sbo:ui/coa/coa.css")
     )
         .setCondition { Trackers.coaTracker != Trackers.TrackerMode.OFF && !Trackers.isLegacy(Trackers.TrackerLook.COA) }
-        .setExtraCondition { World.isInHub() && DianaState.hasSpade && !primaryCoaUuid.isNullOrEmpty() }
+        .onlyInHub()
+        .mustHaveSpade()
+        .setExtraCondition { !primaryCoaUuid.isNullOrEmpty() }
 
     // The legacy look: Minecraft text lines like the other overlays, slightly better performance
     private val legacyOverlay = Overlay(OVERLAY_NAME, 10f, 10f, allowedScreens = listOf(CRAFTING_PLAYER_INVENTORY_FILTER, CHAT_SCREEN_FILTER))
         .setCondition { Trackers.coaTracker != Trackers.TrackerMode.OFF && Trackers.isLegacy(Trackers.TrackerLook.COA) }
-        .setExtraCondition { World.isInHub() && DianaState.hasSpade && !primaryCoaUuid.isNullOrEmpty() }
+        .onlyInHub()
+        .mustHaveSpade()
+        .setExtraCondition { !primaryCoaUuid.isNullOrEmpty() }
 
     private val changeView = OverlayUtils.createClickableTextLine(
         text = "§eChange View",
@@ -168,7 +175,7 @@ object CrownOfAvarice {
                 return@command
             }
 
-            if (!helmet.isCoA()) {
+            if (!helmet.isCrownOfAvarice()) {
                 Chat.chat("§6[SBO] §cYour helmet is not a Crown of Avarice")
                 return@command
             }
@@ -185,7 +192,7 @@ object CrownOfAvarice {
 
             // Set primary CoA & currentCoins to the new CoA's values
             val uuid = ItemLookup(helmet!!).uuid
-            DataManager.sboData.currentCoaUuid = uuid
+            DataManager.dianaStatsData.currentCoaUuid = uuid
             primaryCoaUuid = uuid
 
             val startCoins = getCurrentCoins(helmet)
@@ -207,7 +214,7 @@ object CrownOfAvarice {
     // Reads the worn CoA and counts its gained coins, only when the helmet changed (see the tick in init)
     private fun onHelmetChanged(stack: ItemStack?) {
         helmet = stack
-        val worn = if (helmet.isCoA()) ItemLookup(helmet!!) else null
+        val worn = if (helmet.isCrownOfAvarice()) ItemLookup(helmet!!) else null
         // A new copy only when the item changed, the overlay re-renders when the icon is a different stack
         // The icon is only relevant for the new GuiLib overlay, avoid comparing all components of the ItemStack every call if legacy text-based overlay is used instead.
         if (overlay.checkCondition() && worn != null && icon.let { it == null || !isSameItemSameComponents(it, helmet!!) }) {
@@ -223,14 +230,14 @@ object CrownOfAvarice {
         }
 
         // Load the saved primary UUID
-        if (primaryCoaUuid == null && DataManager.sboData.currentCoaUuid.isNotEmpty()) {
-            primaryCoaUuid = DataManager.sboData.currentCoaUuid
+        if (primaryCoaUuid == null && DataManager.dianaStatsData.currentCoaUuid.isNotEmpty()) {
+            primaryCoaUuid = DataManager.dianaStatsData.currentCoaUuid
         }
 
         // Set the first detected CoA as the primary one if we don't have a saved one yet
         if (primaryCoaUuid == null && worn != null && tracker != null) {
             primaryCoaUuid = worn.uuid
-            DataManager.sboData.currentCoaUuid = worn.uuid
+            DataManager.dianaStatsData.currentCoaUuid = worn.uuid
 
             // Baseline for ALL trackers, so the starting balance is never counted as profit
             val startCoins = getCurrentCoins(helmet)
@@ -320,7 +327,6 @@ object CrownOfAvarice {
         lookChanged = true
         updateLines()
     }
-
 
     /** Everything the overlay shows, as text: equal views look the same. */
     private data class View(
@@ -468,7 +474,7 @@ object CrownOfAvarice {
     /** Current COA's coins, or -1 if the item isn't a CoA */
     private fun getCurrentCoins(item: ItemStack? = null): Long {
         val helmet = item ?: helmet
-        if (!helmet.isCoA()) return -1L
+        if (!helmet.isCrownOfAvarice()) return -1L
 
         return ItemLookup(helmet!!).cleanLoreList
             .find { it.contains("Coins Consumed: ") } // Grab the Coins Consumed line
@@ -481,15 +487,6 @@ object CrownOfAvarice {
         if (ms <= 0L) return 0.0
 
         return getTotalCoins() / (ms / 3_600_000.0)
-    }
-
-    fun ItemStack?.isCoA(): Boolean {
-        if (this == null || this.isEmpty()) return false
-
-        val lookup = ItemLookup(this)
-        val sbId = lookup.sbId
-
-        return "CROWN_OF_AVARICE" in sbId || "CROWN_OF_AVARICE_CELEBRATION" in sbId
     }
 
     private fun updateCoaPrice() {

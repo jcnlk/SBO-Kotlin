@@ -24,6 +24,8 @@ import net.minecraft.core.particles.ParticleTypes as MCParticleTypes
 import net.sbo.mod.diana.DianaState
 
 object BurrowDetector {
+    private val deathMessageRegex = Regex("""^§c ☠ §7You .+$""")
+
     internal val burrows = mutableMapOf<String, Burrow>()
     private val internalStateWaypoints = mutableMapOf<String, Waypoint>()
     private var lastDugOutBurrowPos: SboVec = SboVec.ZERO
@@ -36,6 +38,7 @@ object BurrowDetector {
     private val chainExpirations = ArrayDeque<Long>()
 
     var pendingUseSpadeTitle: String? = null
+    private var useSpadeReason = ""
 
     val chains: Int
         get() {
@@ -89,6 +92,17 @@ object BurrowDetector {
             Chat.chat("§6[SBO] §4Burrow Waypoints Cleared!")
         }
 
+        Register.command("sboinvalidcachesize") {
+            Chat.chat("§6[SBO] §eThe following information is only meant for debugging purposes by developers; you can freely ignore it if you do not understand what it means.")
+            Chat.chat("§6[SBO] §eArrow Guess invalid cache size: ${ArrowGuessBurrow.invalidCacheSize()}")
+            Chat.chat("§6[SBO] §eEst. memory occupied by invalid cache: ${ArrowGuessBurrow.estimatedInvalidCacheMemoryBytes() / (1024.0 * 1024.0)} MiB")
+        }
+
+        Register.command("sboclearinvalidcache") {
+            ArrowGuessBurrow.clearInvalidCache()
+            Chat.chat("§6[SBO] §aArrow Guess invalid cache cleared.")
+        }
+
         Register.command("sboaddtestwaypoint") {
             val pos = Player.getLastPosition()
             val wayp = Waypoint("Test", pos.x, pos.y, pos.z, type = "debug", ttl = 30)
@@ -118,7 +132,7 @@ object BurrowDetector {
             }
         }
 
-        Register.onChatMessage(Regex("""^§c ☠ §7You .+$""")) { _, _ ->
+        Register.onChatMessage(deathMessageRegex) { _, _ ->
             if (!World.isInHub()) return@onChatMessage
             refreshBurrows(deathOriginating = true, expectedTimesDug = 1)
         }
@@ -133,7 +147,7 @@ object BurrowDetector {
             lastDugOutBurrowPos = DianaEvents.lastWaypointClicked ?: SboVec.ZERO
             refreshBurrows(deathOriginating = false, expectedTimesDug = 2)
 
-            val anyClose = WaypointManager.getAllGuessesAndBurrows().any { it.distanceToPlayer() < Burrows.chainEndTitleDistance }
+            val anyClose = WaypointManager.getAllGuessesAndBurrows().any { it.distanceToPlayer < Burrows.chainEndTitleDistance }
             // With the optimizer the spade is used here first, the place to use it is only shown if that finds nothing new
             if (Burrows.showTitleWhenChainEnds && (Burrows.spadeGuessOptimizer || !anyClose)) requestSpade("chain")
             true
@@ -168,30 +182,45 @@ object BurrowDetector {
     }
 
     private fun updateInternalStateWaypoints() {
-        if (!Debug.showInternalStateWaypoints) {
-            internalStateWaypoints.values.forEach(WaypointManager::removeWaypoint)
-            internalStateWaypoints.clear()
+        if (!Debug.showInternalStateWaypoints || burrows.isEmpty() && ArrowGuessBurrow.allGuesses.isEmpty()) {
+            if (internalStateWaypoints.isNotEmpty()) {
+                internalStateWaypoints.values.forEach(WaypointManager::removeWaypoint)
+                internalStateWaypoints.clear()
+            }
             return
         }
 
         val candidates = linkedMapOf<String, Pair<String, SboVec>>()
-        burrows.values.forEach { known ->
-            if (!WaypointManager.waypointExists("burrow", known.pos).first) {
-                candidates.putIfAbsent(blockKey(known.pos), "Internal Known (Debug)" to known.pos)
+        if (burrows.isNotEmpty()) {
+            burrows.values.forEach { known ->
+                if (!WaypointManager.waypointExists("burrow", known.pos).first) {
+                    candidates.putIfAbsent(blockKey(known.pos), "Internal Known (Debug)" to known.pos)
+                }
             }
         }
-        ArrowGuessBurrow.allGuesses.forEach { arrow ->
-            val pos = arrow.getCurrent()
-            if (!WaypointManager.waypointExists("arrow", pos).first) {
-                candidates.putIfAbsent(blockKey(pos), "Internal Arrow (Debug)" to pos)
+        val allGuesses = ArrowGuessBurrow.allGuesses
+        if (allGuesses.isNotEmpty()) {
+            allGuesses.forEach { arrow ->
+                val pos = arrow.getCurrent()
+                if (!WaypointManager.waypointExists("arrow", pos).first) {
+                    candidates.putIfAbsent(blockKey(pos), "Internal Arrow (Debug)" to pos)
+                }
             }
         }
 
-        val existingDebugBlocks = WaypointManager.getWaypointsOfType("debug").mapTo(mutableSetOf()) { blockKey(it.pos) }
-        internalStateWaypoints.keys.filter { it !in candidates }.forEach { key ->
-            internalStateWaypoints.remove(key)?.let(WaypointManager::removeWaypoint)
+        val debugWaypoints = if (candidates.isEmpty()) emptyList() else WaypointManager.getWaypointsOfType("debug")
+        val existingDebugBlocks = if (debugWaypoints.isEmpty()) {
+            emptySet()
+        } else {
+            debugWaypoints.mapTo(mutableSetOf()) { blockKey(it.pos) }
+        }
+        if (internalStateWaypoints.isNotEmpty()) {
+            internalStateWaypoints.keys.filter { it !in candidates }.forEach { key ->
+                internalStateWaypoints.remove(key)?.let(WaypointManager::removeWaypoint)
+            }
         }
 
+        if (candidates.isEmpty()) return
         candidates.forEach { (key, candidate) ->
             if (key in internalStateWaypoints || key in existingDebugBlocks) return@forEach
             val (text, pos) = candidate
@@ -250,8 +279,15 @@ object BurrowDetector {
         val color = if (reason == "failure") "c" else "e"
 
         pendingUseSpadeTitle = "§${color}Use Spade!"
-        Chat.chat("§6[SBO] §${color}Use spade!", true)
-        DianaAutomation.handleFailedArrowGuess()
+        useSpadeReason = reason
+        val message = if (reason == "expired") "The spade pointed at an expired chain, use it again!" else "Use spade!"
+        Chat.chat("§6[SBO] §${color}$message", true)
+        if (reason != "failure") DianaAutomation.requestSpadeUse()
+    }
+
+    /** Takes the Use Spade title away if it shows for this reason. */
+    fun cancelSpade(reason: String) {
+        if (useSpadeReason == reason) pendingUseSpadeTitle = null
     }
 
     fun removeFromInternalState(pos: SboVec) {
@@ -330,10 +366,10 @@ object BurrowDetector {
         if (wasRecentlyRemoved(posString)) return
 
         val type = when (particleType) {
+            // Footsteps spread half a block around the burrow, one on the edge lands on the block next to it: they only
+            // add to a burrow a particle in the middle of its block already found
             "FOOTSTEP" -> {
-                val burrow = burrows.getOrPut(posString) { Burrow(pos) }
-                burrow.hasFootstep = true
-                registerUnknownBurrow(burrow)
+                burrows[posString]?.hasFootstep = true
                 return
             }
             "ENCHANT" -> {

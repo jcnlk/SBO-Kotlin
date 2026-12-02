@@ -4,6 +4,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import net.sbo.mod.partyfinder.OwnStats
+import net.sbo.mod.partyfinder.PartyCategories
 import net.sbo.mod.partyfinder.PartyPlayer
 import net.sbo.mod.partyfinder.PlayerStatsCache
 import net.sbo.mod.partyfinder.api.GeneralStats
@@ -12,6 +13,7 @@ import net.sbo.mod.partyfinder.api.PfError
 import net.sbo.mod.partyfinder.api.PlayerStats
 import net.sbo.mod.partyfinder.api.TrackingData
 import net.sbo.mod.utils.Player
+import java.util.concurrent.TimeUnit
 
 internal data class ViewedProfile(
     val uuid: String,
@@ -21,39 +23,52 @@ internal data class ViewedProfile(
     val tracking: TrackingData? = null,
     val profile: String? = null,
     val dataAt: Long? = null,
-    val refreshAt: Long = 0,
+    val refreshAtNanos: Long? = null,
     val networth: Networth? = null,
     val skillAverage: Double? = null,
     val general: GeneralStats? = null,
     // category > subcategory > option > option value > stat: stats that change with an option, e.g. the Kuudra tier
     val byOption: Map<String, Map<String, Map<String, Map<String, Map<String, JsonElement>>>>> = emptyMap(),
-    val items: PlayerItems? = null
+    val items: PlayerItems? = null,
+    val apisOff: List<String> = emptyList(),
+    val oldData: Map<String, Long> = emptyMap()
 ) {
-    constructor(player: PlayerStats, loadedAt: Long) : this(
+    constructor(player: PlayerStats, loadedAtNanos: Long) : this(
         uuid = player.uuid,
         name = player.name,
         stats = player.stats,
         tracking = player.tracking,
         profile = player.profileName.ifBlank { null },
         dataAt = player.dataAt.takeIf { it > 0 },
-        refreshAt = loadedAt + player.refreshIn * 1000L,
+        refreshAtNanos = player.refreshIn.takeIf { it > 0 }?.let { loadedAtNanos + TimeUnit.SECONDS.toNanos(it.toLong()) },
         networth = player.networth,
         skillAverage = player.general?.skillAverage ?: player.skillAverage,
         general = player.general,
         byOption = player.byOption,
-        items = ProfileViewerApi.items(player.uuid, player.items)
+        items = ProfileViewerApi.items(player.uuid, player.items),
+        apisOff = player.apisOff,
+        oldData = player.oldData
     )
 
     fun anyStat(statId: String): JsonElement? = stats.values.asSequence().flatMap { it.values }.firstNotNullOfOrNull { it[statId] }
 
+    /** Whether a missing value of this stat comes from an API setting the player turned off. */
+    fun hiddenByApi(statId: String): Boolean = PartyCategories.stat(statId)?.apis.orEmpty().any { it in apisOff }
+
     val ironman: Boolean get() = (anyStat("ironman") as? JsonPrimitive)?.booleanOrNull == true
+
+    fun refreshWaitMillis(): Long {
+        val deadline = refreshAtNanos ?: return 0L
+        val remaining = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())
+        return remaining.takeIf { it >= 1000 } ?: 0L
+    }
 }
 
 internal data class PerValue(val subType: String, val statId: String, val optionId: String)
 
 internal object ViewerLayout {
     val HIDDEN_CATEGORIES = setOf("bestiary")
-    val HIDDEN_STATS = setOf("frozenBlaze", "frozenWaterPungi", "safariTickets", "slayerLevel", "kuudraCompletions", "kuudraWave100")
+    val HIDDEN_STATS = setOf("frozenBlaze", "frozenWaterPungi", "safariTickets", "slayerLevel", "kuudraCompletions", "kuudraWave100", "dianaAttributes", "dianaBestiary", "dianaPerks")
 
     val TOP: Map<String, List<String>> = mapOf(
         "fishing" to listOf("trophyFisher", "trophyFishCaught", "bloodshotBelt")
@@ -90,7 +105,7 @@ internal object ProfileViewerApi {
         return items
     }
 
-    private fun viewed(stats: PlayerStats) = ViewedProfile(stats, PlayerStatsCache.loadedAt(stats.uuid) ?: System.currentTimeMillis())
+    private fun viewed(stats: PlayerStats) = ViewedProfile(stats, PlayerStatsCache.loadedAtNanos(stats.uuid) ?: System.nanoTime())
 
     fun cached(nameOrUuid: String): ViewedProfile? = PlayerStatsCache.cached(nameOrUuid)?.let(::viewed)
 

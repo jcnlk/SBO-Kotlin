@@ -4,6 +4,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.gui.screens.inventory.InventoryScreen
 import net.sbo.mod.SBOKotlin.mc
+import net.sbo.mod.diana.DianaState
 import net.sbo.mod.guis.ConfirmGui
 import net.sbo.mod.utils.collection.fastForEach
 import net.sbo.mod.utils.events.Register
@@ -20,8 +21,12 @@ object OverlayManager {
     val overlays = mutableListOf<HudElement>()
 
     fun init() {
-        Register.onTick(1) {
-            overlays.forEach { it.updateConditions() }
+        Register.onTick(4) {
+            var unmetRequirements = 0
+            if (!World.isInHub()) unmetRequirements = unmetRequirements or HUD_IN_HUB
+            if (!DianaState.hasSpade) unmetRequirements = unmetRequirements or HUD_HAS_SPADE
+            val editing = mc.screen is OverlayEditScreen
+            overlays.fastForEach { it.updateConditions(unmetRequirements, editing) }
         }
 
 //        example:
@@ -82,7 +87,7 @@ object OverlayManager {
         if (!World.isInSkyblock() && !inEditScreen) return
         if (mc.options.hideGui || isTabListShown()) return
         if (!inEditScreen && renderScreen != null) return
-        if (!inEditScreen && mc.debugOverlay.showDebugScreen()) return
+        if (!inEditScreen && mc.debugEntries.isOverlayVisible) return
 
         val scaleFactor = mc.window.guiScale
         val mouseX = mc.mouseHandler.xpos() / scaleFactor

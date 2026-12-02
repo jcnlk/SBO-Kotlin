@@ -43,7 +43,7 @@ object RareMobHighlight {
     private val pendingMobs = Object2LongOpenHashMap<LivingEntity>()
 
     fun init() {
-        Register.onTick(1) {
+        Register.onTick(4) {
             val world = mc.level ?: return@onTick
             world.checkMobGlow()
         }
@@ -74,14 +74,7 @@ object RareMobHighlight {
             rareMobs.forEach { (mob, type) ->
                 if (!mob.isAlive || mob.level() != world) return@forEach
 
-                val color = Color(type.glowColor, true)
-                RenderUtils3D.drawTracer(
-                    context,
-                    mob.boundingBox.center,
-                    floatArrayOf(color.red / 255f, color.green / 255f, color.blue / 255f),
-                    2f,
-                    color.alpha / 255f
-                )
+                RenderUtils3D.drawTracer(context, mob.boundingBox.center, type.glowColor, 2f)
             }
         }
     }
