@@ -68,8 +68,12 @@
       "enabled": false
     },
     {
-      "description": "Fabric Loader and its minimum runtime constraint are managed manually",
-      "matchPackageNames": ["net.fabricmc:fabric-loader", "net.fabricmc:fabric-loader-junit"],
+      "description": "Fabric Loom, Fabric Loader, and the minimum Loader runtime constraint are managed manually",
+      "matchPackageNames": [
+        "net.fabricmc.fabric-loom:net.fabricmc.fabric-loom.gradle.plugin",
+        "net.fabricmc:fabric-loader",
+        "net.fabricmc:fabric-loader-junit"
+      ],
       "enabled": false
     },
     {
