@@ -1,6 +1,7 @@
 package net.sbo.mod.diana.burrows
 
 import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket
+import net.sbo.mod.diana.RareMobKillTime
 import net.sbo.mod.diana.automation.DianaAutomation
 import net.sbo.mod.diana.guesses.ArrowGuessBurrow
 import net.sbo.mod.diana.guesses.SpadeGuessOptimizer
@@ -22,7 +23,10 @@ import java.util.regex.Pattern
 import java.util.concurrent.TimeUnit
 import net.minecraft.core.particles.ParticleTypes as MCParticleTypes
 import net.sbo.mod.diana.DianaState
+import net.sbo.mod.utils.events.annotations.SboModule
+import net.sbo.mod.settings.categories.Spade
 
+@SboModule
 object BurrowDetector {
     private val deathMessageRegex = Regex("""^§c ☠ §7You .+$""")
 
@@ -134,6 +138,7 @@ object BurrowDetector {
 
         Register.onChatMessage(deathMessageRegex) { _, _ ->
             if (!World.isInHub()) return@onChatMessage
+            RareMobKillTime.clearTimers()
             refreshBurrows(deathOriginating = true, expectedTimesDug = 1)
         }
 
@@ -147,9 +152,8 @@ object BurrowDetector {
             lastDugOutBurrowPos = DianaEvents.lastWaypointClicked ?: SboVec.ZERO
             refreshBurrows(deathOriginating = false, expectedTimesDug = 2)
 
-            val anyClose = WaypointManager.getAllGuessesAndBurrows().any { it.distanceToPlayer < Burrows.chainEndTitleDistance }
-            // With the optimizer the spade is used here first, the place to use it is only shown if that finds nothing new
-            if (Burrows.showTitleWhenChainEnds && (Burrows.spadeGuessOptimizer || !anyClose)) requestSpade("chain")
+            val anyClose = WaypointManager.getAllGuessesAndBurrows().any { it.distanceToPlayer < Spade.chainEndTitleDistance }
+            if (Spade.showTitleWhenChainEnds && !anyClose) requestSpade("chain")
             true
         }
 
@@ -168,7 +172,7 @@ object BurrowDetector {
             true
         }
 
-        Register.onTick(1) {
+        Register.onTick {
             updateInternalStateWaypoints()
 
             pendingUseSpadeTitle?.let {
@@ -236,11 +240,10 @@ object BurrowDetector {
         return "${block.x.toInt()} ${block.y.toInt()} ${block.z.toInt()}"
     }
 
-    /** @param death Whether dying failed the chain, you respawn far from it then. */
-    private fun chainFinish(death: Boolean = false) {
+    private fun chainFinish() {
         purgeExpiredChains()
         // A new chain starts somewhere, even where you've already looked
-        if (death) SpadeGuessOptimizer.onDeath() else SpadeGuessOptimizer.reset(chainFinished = true)
+        SpadeGuessOptimizer.reset(chainFinished = true)
 
         if (chainExpirations.isNotEmpty()) {
             chainExpirations.removeFirst()
@@ -271,7 +274,7 @@ object BurrowDetector {
         return "Mob" // assume mob if not a known treasure drop
     }
 
-    private fun canShowUseSpade() = Burrows.spadeGuess && DianaState.hasSpade && World.isInHub()
+    private fun canShowUseSpade() = Spade.spadeGuess && DianaState.hasSpade && World.isInHub()
 
     fun requestSpade(reason: String) {
         if (!canShowUseSpade()) return
@@ -505,7 +508,7 @@ object BurrowDetector {
 
             if (removalCondition) {
                 if (death) {
-                    chainFinish(death = true) // dying finishes (fails) a chain
+                    chainFinish() // dying finishes (fails) a chain
                     Chat.chat("§6[SBO] §eRemoved Mob burrow waypoint since you died.", true)
                 }
 

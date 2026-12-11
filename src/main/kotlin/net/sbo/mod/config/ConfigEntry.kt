@@ -1,3 +1,9 @@
+/*
+ * Copyright 2026 Saotzuri and SkyblockOverhaul contributors
+ * Licensed under the Apache License, Version 2.0
+ * See LICENSE in the project root.
+ */
+
 package net.sbo.mod.config
 
 import com.google.gson.JsonArray
@@ -14,10 +20,12 @@ import kotlin.reflect.jvm.isAccessible
 
 sealed interface ConfigElement
 
+/** @property sharedByDefault whether Copy Code ticks this sub at first, set with `sharedByDefault` in its builder */
 class Sub(
     val title: String,
     val description: String,
     val condition: () -> Boolean,
+    val sharedByDefault: Boolean = true,
 ) : ConfigElement {
     /** Only subs with a title can be switched off, the others just separate. */
     val toggleable: Boolean get() = title.isNotEmpty()
@@ -84,12 +92,14 @@ class Requirement internal constructor(val conditions: List<Condition>, val any:
     }
 }
 
+/** @property panel only opens its panel with the settings under it, there is nothing to click on its tile */
 class Button(
     val title: String,
     val description: String,
     val text: String?,
     val condition: () -> Boolean,
     val onClick: () -> Unit,
+    val panel: Boolean = false,
 ) : ConfigElement
 
 // The JSON keeps the layout ResourcefulConfig wrote (comments, version key), older files are converted by the config's migration
@@ -119,6 +129,18 @@ sealed class ConfigEntry<T>(
 
     /** From `caution` in its builder, shown in orange below the description. */
     var caution: String? = null
+        internal set
+
+    /** From `recommended` in its builder, on the Recommended page while it is off. */
+    var recommended: Boolean = false
+        internal set
+
+    /** From `wip` in its builder, the settings screen marks it as work in progress. */
+    var wip: Boolean = false
+        internal set
+
+    /** From `under` in its builder: the title of the panel in its group it is an option of. */
+    var under: String? = null
         internal set
 
     /** From `depends(...)`, `dependsOff(...)` and `dependsAny(...)` in the entry's builder. */
@@ -176,6 +198,15 @@ sealed class ConfigEntry<T>(
     operator fun setValue(thisRef: Any?, property: KProperty<*>, newValue: T) = set(newValue)
 
     internal open fun same(a: T, b: T): Boolean = a == b
+
+    /** The value [json] loads after a reset, boxed so it can be null. Null when it is the same as now. */
+    internal fun differentValue(json: JsonElement?): Changed<T>? {
+        val target = json?.let(::parse) ?: default
+        return if (same(value, target)) null else Changed(target)
+    }
+
+    /** A value that differs from the current one. */
+    internal class Changed<T>(val value: T)
 
     internal abstract fun toJson(): JsonElement
 
@@ -253,6 +284,9 @@ class NumberEntry<T> internal constructor(
 
     override fun toJson() = JsonPrimitive(value)
 
+    /** Sets [number] as this entry's own number type, so a caller does not need to know it. */
+    fun setNumber(number: Number) = set(convert(number))
+
     // Out-of-range values are rejected (the old value stays), like ResourcefulConfig did.
     override fun parse(json: JsonElement): T? {
         val number = (json as? JsonPrimitive)?.takeIf { it.isNumber }?.asNumber ?: return null
@@ -306,6 +340,9 @@ class Choice(val id: String, val label: String, val description: String = "")
 interface Option {
     val label: String
     val description: String get() = ""
+
+    /** Work in progress. The dropdown adds (WIP) to [label] and says so in front of [description]. */
+    val wip: Boolean get() = false
 }
 
 /** Marks the constant that turns the feature off, see [isOff] and [nextOption]. */
@@ -324,9 +361,16 @@ private val Enum<*>.enumClass: Class<*> get() = javaClass.let { if (it.isEnum) i
 /** True for the constant marked with [OffOption]. */
 val Enum<*>.isOff: Boolean get() = name in offConstants[enumClass]
 
-val Enum<*>.optionLabel: String get() = (this as? Option)?.label ?: name.lowercase().replaceFirstChar { it.uppercase() }
+/** Text the dropdown shows for a WIP setting or option. */
+const val WIP_NOTE = "Work in progress, not tested in game yet."
 
-val Enum<*>.optionDescription: String get() = (this as? Option)?.description.orEmpty()
+private val Enum<*>.isWip: Boolean get() = (this as? Option)?.wip == true
+
+val Enum<*>.optionLabel: String
+    get() = ((this as? Option)?.label ?: name.lowercase().replaceFirstChar { it.uppercase() }).let { if (isWip) "$it (WIP)" else it }
+
+val Enum<*>.optionDescription: String
+    get() = (this as? Option)?.description.orEmpty().let { if (isWip) "$WIP_NOTE $it".trim() else it }
 
 /** The next constant, from the last one back to the first. The [OffOption] one is skipped, so cycling never turns a feature off. */
 fun <E : Enum<E>> E.nextOption(): E {

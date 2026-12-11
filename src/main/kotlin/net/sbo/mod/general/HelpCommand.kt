@@ -1,12 +1,14 @@
 package net.sbo.mod.general
 
-import net.sbo.mod.SBOKotlin.mc
+import net.sbo.mod.SBO.mc
+import net.sbo.mod.diana.DianaDropChances
 import net.sbo.mod.guis.HubGui
 import net.sbo.mod.utils.chat.Chat
 import net.sbo.mod.utils.events.Register
 import java.util.Locale
-import net.sbo.mod.diana.DianaRates
+import net.sbo.mod.utils.events.annotations.SboModule
 
+@SboModule
 object HelpCommand {
     val commands = arrayOf(
         mapOf("cmd" to "sbo", "desc" to "Open the SBO start screen: settings, party finder, sounds and more"),
@@ -39,7 +41,6 @@ object HelpCommand {
         mapOf("cmd" to "sbotestmedalclip [drop|all]", "desc" to "Test Medal clip saving"),
         mapOf("cmd" to "sbosounds", "desc" to "Opens custom sounds setting Gui"),
         mapOf("cmd" to "sboguide", "desc" to "Opens the Diana guide with your gear, pet rules and tips"),
-        mapOf("cmd" to "sbosetprimarycoa", "desc" to "Set your primary Crown of Avarice to the equipped helmet"),
         mapOf("cmd" to "sboresetcoasession", "desc" to "Resets only the CoA session tracker"),
         mapOf("cmd" to "sboresetcoaevent", "desc" to "Resets only the CoA event tracker")
     )
@@ -95,7 +96,7 @@ object HelpCommand {
             val mf = args.getOrNull(0)?.toIntOrNull()
             val rarity = args.getOrNull(1)?.lowercase()?.trim().orEmpty()
             if (mf == null || rarity !in RARITIES) {
-                Chat.chat("§6[SBO] §ePlease provide MF and griffin rarity. /sbodc 500 <epic|legendary|mythic>")
+                Chat.chat("§6[SBO] §ePlease provide MF and griffin rarity. /sbodc 250 <epic|legendary|mythic>")
                 return@command
             }
 
@@ -105,12 +106,12 @@ object HelpCommand {
                 else -> listOf("Chimera" to "chim", "Stick" to "stick", "Relic" to "relic", "Food" to "food", "Looting 7" to "looting", "Wool" to "wool", "Core" to "core", "Stinger" to "stinger")
             }
 
-            val label = DianaRates.formatMagicFind(mf)
+            val label = DianaDropChances.formatMagicFind(mf)
             listOf(false, true).forEach { lootshare ->
-                val chances = DianaRates.getChance(mf, rarity, lootshare)
+                val chances = DianaDropChances.getChance(mf, rarity, lootshare)
                 val lsPrefix = if (lootshare) "§7[§bLS§7] " else ""
                 items.forEach { (name, key) ->
-                    Chat.chat("§6[SBO] $lsPrefix§e$name ${DianaRates.formatChances(chances[key] ?: 0.0, label)}")
+                    Chat.chat("§6[SBO] $lsPrefix§e$name ${DianaDropChances.formatChances(chances[key] ?: 0.0, label)}")
                 }
             }
         }

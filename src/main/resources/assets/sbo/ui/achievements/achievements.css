@@ -123,8 +123,6 @@ body {
 .ach-bar-fill { height: 100%; border-radius: 2px; background-color: var(--ok); transition: width 200ms ease-out; }
 .ach-spacer { flex-grow: 1; }
 .ach-scale-select { font-size: 7px; }
-.ach-close { padding: 1px 5px; background-color: transparent; border-color: transparent; }
-.ach-close:hover { background-color: var(--danger); }
 
 .ach-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; padding: 6px 8px 0 8px; }
 .ach-search { flex: 1 1 80px; min-width: 60px; }
@@ -174,6 +172,9 @@ body {
 .ach-rarity { color: var(--rarity); font-size: 6px; font-weight: bold; margin-right: 2px; }
 .ach-tag { padding: 0 3px; border-radius: 2px; background-color: var(--panel-2); color: var(--text-soft); font-size: 6px; white-space: nowrap; }
 .ach-tag.ok { background-color: var(--ok-soft); color: var(--ok); }
+.ach-global { margin-left: auto; color: var(--text-soft); font-size: 6px; white-space: nowrap; }
+/* Keeps the line breaks of the global numbers tooltip */
+.guilib-tooltip { white-space: pre-wrap; }
 
 /* Hypixel rarity colors, the dark ones a bit lighter so they stay readable on the dark cards */
 .ach-r-common { --rarity: var(--text-strong); }

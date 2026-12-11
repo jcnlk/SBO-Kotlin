@@ -4,9 +4,9 @@ import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.InteractionResult
 import net.minecraft.world.item.ItemStack
-import net.sbo.mod.SBOKotlin
+import net.sbo.mod.SBO
 import net.sbo.mod.diana.guesses.PreciseGuessBurrow
-import net.sbo.mod.settings.categories.Burrows
+import net.sbo.mod.settings.categories.Spade
 import net.sbo.mod.settings.categories.Warps
 import net.sbo.mod.utils.events.annotations.SboEvent
 import net.sbo.mod.utils.events.impl.diana.DianaTargetDetectedEvent
@@ -53,7 +53,7 @@ object DianaAutomation {
 
     @SboEvent
     fun onTargetDetected(event: DianaTargetDetectedEvent) {
-        val client = SBOKotlin.mc
+        val client = SBO.mc
         val level = client.level ?: return
         client.execute {
             if (client.level === level) handleTargetDetected(event)
@@ -83,7 +83,7 @@ object DianaAutomation {
     }
 
     internal fun requestSpadeUse() {
-        if (!Warps.autoUseSpade || !Burrows.spadeGuess) return
+        if (!Warps.autoUseSpade || !Spade.spadeGuess) return
         if (Warps.autoWarp && pendingTarget?.source == DianaTargetSource.RARE_MOB) return
         if (spadeRequestedAtNs == null) spadeRequestedAtNs = System.nanoTime()
     }
@@ -172,7 +172,7 @@ object DianaAutomation {
 
     private fun handleSpadeRequest(now: Long) {
         val requestedAt = spadeRequestedAtNs ?: return
-        if (!Warps.autoUseSpade || !Burrows.spadeGuess || now - requestedAt >= spadeResultTimeout.toNanos()) {
+        if (!Warps.autoUseSpade || !Spade.spadeGuess || now - requestedAt >= spadeResultTimeout.toNanos()) {
             spadeRequestedAtNs = null
             return
         }
@@ -185,8 +185,8 @@ object DianaAutomation {
     private fun isSpade(stack: ItemStack): Boolean = ItemLookup(stack).isDianaSpade()
 
     private fun useSpade(now: Long): Boolean {
-        val client = SBOKotlin.mc
-        if (SBOKotlin.mc.screen != null) return false
+        val client = SBO.mc
+        if (client.gui.screen() != null) return false
         val player = client.player ?: return false
         val gameMode = client.gameMode ?: return false
         val inventory = player.inventory

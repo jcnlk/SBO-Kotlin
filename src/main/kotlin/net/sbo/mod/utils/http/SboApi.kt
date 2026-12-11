@@ -1,15 +1,17 @@
 package net.sbo.mod.utils.http
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
-import net.sbo.mod.SBOKotlin
-import net.sbo.mod.SBOKotlin.API_URL
+import net.sbo.mod.SBO
+import net.sbo.mod.SBO.API_URL
 import net.sbo.mod.customizer.CustomizerSettings
 import net.sbo.mod.utils.data.CloudUploadRequest
 import net.sbo.mod.utils.MojangAuth
@@ -33,7 +35,7 @@ object SboApi {
 
     private fun modVersion(): String? {
         cachedVersion?.let { return it }
-        val version = runCatching { SBOKotlin.version }.getOrNull()
+        val version = runCatching { SBO.version }.getOrNull()
             ?.takeIf { VERSION_PATTERN.matches(it) } ?: return null
         cachedVersion = version
         return version
@@ -54,7 +56,7 @@ object SboApi {
     internal fun authedPost(path: String, body: String = "{}"): HttpRequestHandle =
         authed { headers -> Http.sendPostRequest("$API_URL$path", body, headers) }
 
-    private fun authedGet(path: String): HttpRequestHandle =
+    internal fun authedGet(path: String): HttpRequestHandle =
         authed { headers -> Http.sendGetRequest("$API_URL$path", headers) }
 
     /**
@@ -115,6 +117,14 @@ object SboApi {
 
     fun achievementStats(player: String, readCache: Boolean = true): HttpRequestHandle =
         get("/achievements/stats?player=${encode(player)}" + if (readCache) "" else "&readcache=false")
+
+    /** How many players have each SBO achievement. */
+    fun globalAchievements(): HttpRequestHandle = get("/achievements/global")
+
+    fun shareAchievements(unlocked: Collection<Int>): HttpRequestHandle =
+        authedPost("/achievements/global", buildJsonObject { put("unlocked", JsonArray(unlocked.map { JsonPrimitive(it) })) }.toString())
+
+    fun unshareAchievements(): HttpRequestHandle = authedPost("/achievements/global/delete")
 
     fun activeUsers(): HttpRequestHandle = get("/activeUsers")
 

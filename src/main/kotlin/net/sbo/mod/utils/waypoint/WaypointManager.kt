@@ -9,24 +9,24 @@ import net.minecraft.world.phys.Vec3
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.BlockState
 import net.sbo.mod.diana.RareMob
-import net.sbo.mod.SBOKotlin.mc
-import net.sbo.mod.diana.tracker.Tracker
+import net.sbo.mod.SBO.mc
 import net.sbo.mod.diana.DianaMobDetect
+import net.sbo.mod.diana.DianaMobDetect.RareMobScanStatus
 import net.sbo.mod.diana.burrows.BurrowDetector
 import net.sbo.mod.diana.burrows.BurrowRoute
+import net.sbo.mod.diana.burrows.TravelTime
 import net.sbo.mod.diana.guesses.ArrowGuessBurrow
 import net.sbo.mod.diana.guesses.SpadeGuessOptimizer
 import net.sbo.mod.settings.categories.Burrows
 import net.sbo.mod.settings.categories.RareMobs
 import net.sbo.mod.settings.categories.Warps
-import net.sbo.mod.settings.categories.Waypoints
-import net.sbo.mod.settings.categories.Waypoints.hideOwnWaypoints
-import net.sbo.mod.settings.categories.Waypoints.patcherWaypoints
+import net.sbo.mod.settings.categories.ChatSettings.patcherWaypoints
 import net.sbo.mod.utils.TextUtil.removeFormatting
 import net.sbo.mod.utils.events.TickScheduler.sleep
 import net.sbo.mod.utils.Player
 import net.sbo.mod.utils.SoundHandler.playCustomSound
 import net.sbo.mod.utils.chat.Chat
+import net.sbo.mod.utils.chat.RetryTag
 import net.sbo.mod.utils.data.DataManager
 import net.sbo.mod.utils.events.Register
 import net.sbo.mod.utils.events.SBOEvent
@@ -37,28 +37,45 @@ import net.sbo.mod.utils.math.SboVec
 import net.sbo.mod.utils.render.RenderUtils3D
 import net.sbo.mod.utils.render.WaypointRenderer
 import java.time.Duration
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 import net.sbo.mod.diana.DianaState
+import net.sbo.mod.utils.events.annotations.SboModule
 
 private const val RARE_MOB_STALE_TICKS = 20
 private const val RARE_MOB_VALIDATION_DISTANCE = 25.0
 private const val CLOSE_SPADE_GUESS_DISTANCE = 15.0
+private const val MAX_GUESS_CHAIN_LINES = 3
 
+@SboModule
 object WaypointManager {
     private val sharedCoordinatesRegex = Regex("^(?<channel>.*> )?(?<playerName>.+?)[§&][f7]: (?:[§&]r)?(?:\\[SBO\\] )?x: (?<x>[^ ,]+),? y: (?<y>[^ ,]+),? z: (?<z>[^ ,]+)(?<trailing>.*)$")
+    private val zeroHealth = Regex("""(?<![\d.,])0+(?:\.0+)?[KMB]?\s*/\s*(?=\d)""")
     private val deathRegex = Regex("""^\s*☠ (?<player>[A-Za-z0-9_]{1,16}) .+$""")
     private val plainSharedCoordinatesRegex = Regex(
         sharedCoordinatesRegex.pattern.replace("[§&][f7]: (?:[§&]r)?", ": ")
     )
 
-    private fun sharedRareMob(trailing: String): RareMob? = when (trailing.replace("|", "").trim()) {
+    /**
+     * The player position in the Patcher coordinates format with [SBO] in front, the [args] of the command after it.
+     * SBO reads the prefix since 0.7.2.
+     */
+    private fun coordsText(args: Array<String>): String {
+        val playerPos = Player.getLastPosition()
+        val coords = "[SBO] x: ${playerPos.x.roundToInt()}, y: ${playerPos.y.roundToInt() - 1}, z: ${playerPos.z.roundToInt()}"
+        return if (args.isNotEmpty()) "$coords | ${args.joinToString(" ")}" else coords
+    }
+
+    private fun sharedRareMob(trailing: String): RareMob? = when (RetryTag.strip(trailing).replace("|", "").trim()) {
         "Minos Inquisitor" -> RareMob.INQ
         "King Minos" -> RareMob.KING
         "Manticore" -> RareMob.MANTICORE
         "Sphinx" -> RareMob.SPHINX
         else -> null
     }
+
+    internal fun hasZeroHealth(name: String): Boolean = zeroHealth.containsMatchIn(name)
 
     fun handlesChatWaypoint(message: CharSequence): Boolean {
         if (!RareMobs.receiveRareMob && !patcherWaypoints) return false
@@ -86,41 +103,41 @@ object WaypointManager {
     private var preparedGuessChainLines: List<PreparedLine> = emptyList()
 
     fun init() {
-        // TODO Once majority of people are on 0.7.2 or above, change these commands both to send with [SBO] prefix in front.
         Register.command("sbosendping", argName = "message") { args ->
-            val playerPos = Player.getLastPosition()
-            if (args.isNotEmpty()) {
-                Chat.pc("x: ${playerPos.x.roundToInt()}, y: ${playerPos.y.roundToInt() - 1}, z: ${playerPos.z.roundToInt()} | ${args.joinToString(" ")}")
-            } else
-                Chat.pc("x: ${playerPos.x.roundToInt()}, y: ${playerPos.y.roundToInt() - 1}, z: ${playerPos.z.roundToInt()}")
+            val text = coordsText(args)
+            Chat.pc(text, retry = RetryTag.retries(text))
         }
 
         Register.command("sbosendcoords", argName = "message") { args ->
-            val playerPos = Player.getLastPosition()
-            if (args.isNotEmpty()) {
-                Chat.allChat("x: ${playerPos.x.roundToInt()}, y: ${playerPos.y.roundToInt() - 1}, z: ${playerPos.z.roundToInt()} | ${args.joinToString(" ")}")
-            } else
-                Chat.allChat("x: ${playerPos.x.roundToInt()}, y: ${playerPos.y.roundToInt() - 1}, z: ${playerPos.z.roundToInt()}")
+            val text = coordsText(args)
+            Chat.allChat(text, retry = RetryTag.retries(text))
         }
 
         Register.onChatMessage(
             sharedCoordinatesRegex
         ) { _, match ->
-            val channel = match.groups["channel"]?.value ?: "Unknown"
+            val channel = match.groups["channel"]?.value.orEmpty()
             val player = match.groups["playerName"]?.value ?: "Unknown"
             val world = mc.level ?: return@onChatMessage
 
-            val x = match.groups["x"]?.value?.toIntOrNull() ?: 0
-            val y = match.groups["y"]?.value?.toIntOrNull() ?: 0
-            val z = match.groups["z"]?.value?.toIntOrNull() ?: 0
+            val x = match.groups["x"]?.value?.toIntOrNull()
+            val y = match.groups["y"]?.value?.toIntOrNull()
+            val z = match.groups["z"]?.value?.toIntOrNull()
 
-            val sentPos = SboVec(x.toDouble(), y.toDouble(), z.toDouble())
+            val sentPos = SboVec((x ?: 0).toDouble(), (y ?: 0).toDouble(), (z ?: 0).toDouble())
             val pos = floorToGround(world, sentPos)
 
             val trailing = match.groups["trailing"]?.value.orEmpty()
             val selfName = Player.getName().orEmpty()
             if (!channel.contains("Guild")) {
                 val mobType = sharedRareMob(trailing)
+                if (mobType != null && x != null && y != null && z != null && selfName.isNotEmpty() &&
+                    player.removeFormatting().trim().substringAfterLast(' ').equals(selfName, ignoreCase = true)) {
+                    when (channel.removeFormatting().trim()) {
+                        "Party >" -> DianaMobDetect.confirmRareMobShare(mobType, sentPos, fromParty = true)
+                        "", "All >" -> DianaMobDetect.confirmRareMobShare(mobType, sentPos, fromParty = false)
+                    }
+                }
 
                 // If mobType is not null, handle it as a rare mob waypoint.
                 // Otherwise, the else if falls to patcherWaypoints case.
@@ -143,7 +160,7 @@ object WaypointManager {
                         isOwnSpawn
                     )
                 } else if (patcherWaypoints) {
-                    if (Waypoints.hideOwnCoordinateWaypoints && player.contains(selfName)) return@onChatMessage
+                    if (RareMobs.OwnWaypoint.COORDINATES in RareMobs.hideOwnWaypoints && player.contains(selfName)) return@onChatMessage
 
                     addWaypoint(Waypoint(player, pos.x, pos.y, pos.z, type = "world", ttl = 30))
                 }
@@ -158,7 +175,7 @@ object WaypointManager {
             if (name.isNotEmpty()) removeRareMobWaypointsOfSpawner(name)
         }
 
-        Register.onTick(1) { _ ->
+        Register.onTick {
             if (World.isInHub() && DianaState.hasSpade && RareMobs.receiveRareMob) {
                 updateRareMobWaypoints()
             }
@@ -168,9 +185,6 @@ object WaypointManager {
 
         LevelRenderEvents.COLLECT_SUBMITS.register(WaypointRenderer)
 
-        //#if MC < 26.2
-        LevelRenderEvents.AFTER_TRANSLUCENT_TERRAIN.register(WaypointRenderer)
-        //#endif
     }
 
     /**
@@ -184,7 +198,6 @@ object WaypointManager {
         val knownBurrows = waypoints["burrow"] ?: mutableListOf()
         val shovelGuesses = waypoints["guess"] ?: mutableListOf()
         val arrowGuesses = waypoints["arrow"] ?: mutableListOf()
-        val subGuesses = waypoints["subGuess"] ?: mutableListOf()
 
         // These do not change location when using the shovel
         val allStaticBurrowWaypoints = if (!knownBurrows.isEmpty() || !arrowGuesses.isEmpty()) knownBurrows.asSequence() + arrowGuesses.asSequence() else emptySequence()
@@ -219,7 +232,7 @@ object WaypointManager {
             val invalidBurrowPositions = mutableSetOf<SboVec>()
 
             this.forEachWaypoint { waypoint ->
-                if (waypoint.preventInvalidRemoval || waypoint.type == "world") {
+                if (waypoint.preventInvalidRemoval || waypoint.type == "world" || waypoint.type == "rareMob") {
                     return@forEachWaypoint false
                 }
 
@@ -274,31 +287,11 @@ object WaypointManager {
             invalidBlockArrowPositions.forEach(ArrowGuessBurrow::removeOrMoveFromInternalState)
         }
 
-        // Remove all invalid sub guesses as they can be under many grass blocks and unreachable often
-        if (inHub) {
-            val invalidSubGuessPositions = mutableListOf<SboVec>()
-            val invalidSubGuessIterator = subGuesses.iterator()
-
-            while (invalidSubGuessIterator.hasNext()) {
-                val subGuess = invalidSubGuessIterator.next()
-
-                if (!ArrowGuessBurrow.isBlockValid(subGuess.pos)) {
-                    invalidSubGuessIterator.remove()
-                    invalidSubGuessPositions.add(subGuess.pos)
-                }
-            }
-
-            // Perform internal-state cleanup after the iterator finishes.
-            invalidSubGuessPositions.forEach(ArrowGuessBurrow::removeSubGuessFromInternalState)
-        }
-
         // Remove the shovel guess if a known burrow, or an arrow guess exists at the same block, or 2 blocks near it (a shovel guess is exact or next to the burrow, so a farther one is a different burrow).
         // A spade used closer than 15 blocks to the burrow guesses up to ~3 blocks off, 4 blocks for those.
-        // The old spade guess is less precise, 30 blocks for it
         if (inHub) {
             val playerPos = Player.getLastPosition()
             fun shovelMergeDistanceOf(shovelGuess: Waypoint) = when {
-                !Burrows.curveSpadeGuess -> 30
                 shovelGuess.pos.distanceTo(playerPos) < CLOSE_SPADE_GUESS_DISTANCE -> 4
                 else -> 2
             }
@@ -365,15 +358,17 @@ object WaypointManager {
 
         // The line and the warp text go to the guess the warp is for, after warping another one can be the nearest
         val nearestGuess = if (inHub) getBestGuess() else null
-        // The Spade Guess Optimizer's place is near the chain you just finished, no warp needed
-        guessWarp = nearestGuess?.takeUnless { SpadeGuessOptimizer.isNearChainEnd(it) }?.let { getFinalClosestWarp(it.pos) }
+        guessWarp = nearestGuess?.let { getFinalClosestWarp(it.pos) }
         val bestGuessWp = guessWarp?.let(::getWarpPoint)?.let { getBestGuessAt(it.pos) } ?: nearestGuess
 
         val rareWp = getWaypointsOfType("rareMob")
+        val showSubGuesses = Burrows.showArrowSubGuesses
 
         this.forEachWaypoint { waypoint ->
-            waypoint.isClosest = waypoint == bestGuessWp
-            waypoint.format(rareWp)
+            if (showSubGuesses || waypoint.type != "subGuess") {
+                waypoint.isClosest = waypoint == bestGuessWp
+                waypoint.format(rareWp)
+            }
             false
         }
 
@@ -393,7 +388,13 @@ object WaypointManager {
         val mobName: String
     )
 
-    fun notifyRareMob(player: String, mobType: RareMob, isOwnSpawn: Boolean, fromSelfSpawnMessage: Boolean = false): String {
+    fun notifyRareMob(
+        player: String,
+        mobType: RareMob,
+        isOwnSpawn: Boolean,
+        fromSelfSpawnMessage: Boolean = false,
+        showAlert: Boolean = true
+    ): String {
         val mobData = when (mobType) {
             RareMob.INQ -> RareMobData(
                 "§r§6§l<§b§l§kO§6§l> §d§lINQUISITOR! §6§l<§b§l§kO§6§l>",
@@ -424,18 +425,20 @@ object WaypointManager {
             )
         }
 
-        if (!isOwnSpawn || fromSelfSpawnMessage) {
+        if (showAlert && (!isOwnSpawn || fromSelfSpawnMessage)) {
             // The self-spawn message always shows the title and plays the custom sound to let user know they spawned a rare mob.
             // For other's mobs, the title and sound does not play unless the mob was selected in "Mobs to Receive".
             if (!fromSelfSpawnMessage && mobType !in RareMobs.ReceiveMobs) return mobData.mobName
 
-            Chat.showTitle(
-                mobData.title,
-                player.ifEmpty { null },
-                RareMobs.rareMobTitleFadeInTime,
-                RareMobs.rareMobTitleStayTime,
-                RareMobs.rareMobTitleFadeOutTime
-            )
+            if (RareMobs.rareMobSpawnTitle) {
+                Chat.showTitle(
+                    mobData.title,
+                    player.ifEmpty { null },
+                    RareMobs.rareMobTitleFadeInTime,
+                    RareMobs.rareMobTitleStayTime,
+                    RareMobs.rareMobTitleFadeOutTime
+                )
+            }
 
             playCustomSound(mobData.sound, mobData.volume)
         }
@@ -550,16 +553,12 @@ object WaypointManager {
 
         val existing = getWaypointsOfType("rareMob").toMutableList()
         val rareMobPositions = mutableListOf<SboVec>()
-
         val now = System.nanoTime()
 
         for ((stand, mobType) in DianaMobDetect.getTrackedRareMobs()) {
             if (stand.level() != level) continue
-
             val name = stand.customName?.string ?: continue
-            if (name.contains("0/")) continue
-
-            if (stand.isDeadOrDying()) continue
+            if (stand.isDeadOrDying() || hasZeroHealth(name)) continue
 
             val standPos = SboVec(stand.x, stand.y, stand.z)
             rareMobPositions += standPos
@@ -571,27 +570,37 @@ object WaypointManager {
             if (receiveType !in RareMobs.ReceiveMobs) continue
             if (existing.any { it.rareMobType == receiveType && it.pos.distanceTo(standPos) <= 60 }) continue
 
+            val scanStatus = DianaMobDetect.rareMobScanStatus(stand, receiveType, now)
+            if (scanStatus == RareMobScanStatus.WAITING) continue
+            // If ownership stays ambiguous, prefer hiding the possible own spawn.
+            if (scanStatus != RareMobScanStatus.OTHER && RareMobs.hidesOwn(receiveType)) continue
+            val isOwnSpawn = scanStatus == RareMobScanStatus.OWN
+
             // Best-effort to not be considered a cheat.
             if (!player.hasLineOfSight(stand)) continue
 
             val pos = floorToGround(level, standPos)
 
-            val mobName = mobType.display
-
-            val isOwnSpawn =
-                Tracker.lastSpawnedMob == mobName &&
-                now - Tracker.lastSpawnedMobTime <= TimeUnit.SECONDS.toNanos(5)
-
             addRareMobWaypoint(
                 player = "",
                 pos = pos,
                 mobType = receiveType,
-                mobDisplayName = notifyRareMob("", receiveType, isOwnSpawn),
+                mobDisplayName = notifyRareMob("", receiveType, isOwnSpawn, showAlert = scanStatus != RareMobScanStatus.POSSIBLY_OWN),
                 isOwnSpawn = isOwnSpawn
-            )?.let(existing::add)
+            )?.let { waypoint ->
+                waypoint.scannedRareMobUuid = stand.uuid
+                existing.add(waypoint)
+            }
         }
 
         removeStaleRareMobWaypoints(existing, rareMobPositions)
+    }
+
+    internal fun onRareMobOwnershipConfirmed(type: RareMob, standUuid: UUID) {
+        if (!RareMobs.hidesOwn(type)) return
+        if (waypoints["rareMob"]?.removeIf { it.scannedRareMobUuid == standUuid } == true) {
+            waypointsChanged = true
+        }
     }
 
     private fun removeStaleRareMobWaypoints(existing: List<Waypoint>, rareMobPositions: List<SboVec>) {
@@ -633,7 +642,7 @@ object WaypointManager {
         isOwnSpawn: Boolean,
         showOwner: Boolean = true
     ): Waypoint? {
-        if (isOwnSpawn && mobType in hideOwnWaypoints) return null
+        if (isOwnSpawn && RareMobs.hidesOwn(mobType)) return null
 
         // Self-spawn still adds the waypoint, even if not in receive list, because hide own waypoints setting controls that, not receive.
         if (!isOwnSpawn && mobType !in RareMobs.ReceiveMobs) return null
@@ -697,12 +706,13 @@ object WaypointManager {
 
         if (waypointsChanged) updateWaypoints()
 
+        val showSubGuesses = Burrows.showArrowSubGuesses
         this.forEachWaypoint { waypoint ->
-            waypoint.render(context)
+            if (showSubGuesses || waypoint.type != "subGuess") waypoint.render(context)
             false
         }
 
-        renderSubGuessLines(context)
+        if (showSubGuesses) renderSubGuessLines(context)
         renderGuessChainLines(context)
     }
 
@@ -714,68 +724,94 @@ object WaypointManager {
 
     private fun prepareGuessLines() {
         val playerPos = Player.getLastPosition()
-        val dynamicOpacity = Waypoints.dynamicWaypointOpacity
-        val waypointOpacity = Waypoints.waypointOpacity / 100f
-        val lineWidth = Waypoints.dianaLineWidth.toFloat()
+        val dynamicOpacity = Burrows.dynamicWaypointOpacity
+        val waypointOpacity = Burrows.waypointOpacity / 100f
+        val lineWidth = Burrows.dianaLineWidth.toFloat()
 
         preparedSubGuessLines = if (!Burrows.showArrowSubGuesses) emptyList() else {
-            val rgb = Waypoints.SubGuessColor
-            ArrowGuessBurrow.allGuesses.flatMap { guess ->
-                guess.getVisibleChain().zipWithNext { a, b ->
-                    val opacity = (if (dynamicOpacity) calculateDynamicOpacity(playerPos.distanceTo(b.center())) else waypointOpacity)
-                        .coerceIn(0.4f, 1f)
-                    PreparedLine(
-                        a.center().toVec3d().add(0.0, 0.5, 0.0),
-                        b.center().toVec3d().add(0.0, 0.5, 0.0),
-                        ARGB.color(opacity, rgb), lineWidth
-                    )
+            val rgb = Burrows.SubGuessColor
+            val hiddenPositions = getWaypointsOfType("arrow").asSequence()
+                .filter { it.hidden }
+                .map { it.pos.roundLocationToBlock() }
+                .toHashSet()
+            buildList {
+                for (guess in ArrowGuessBurrow.allGuesses) {
+                    val chain = guess.getVisibleChain()
+                    for (index in 1 until chain.size) {
+                        val a = chain[index - 1]
+                        val b = chain[index]
+                        if (hiddenPositions.isNotEmpty() &&
+                            (a.roundLocationToBlock() in hiddenPositions || b.roundLocationToBlock() in hiddenPositions)
+                        ) continue
+
+                        val opacity = (if (dynamicOpacity) calculateDynamicOpacity(playerPos.distanceTo(b.center())) else waypointOpacity)
+                            .coerceIn(0.4f, 1f)
+                        add(
+                            PreparedLine(
+                                a.center().toVec3d().add(0.0, 0.5, 0.0),
+                                b.center().toVec3d().add(0.0, 0.5, 0.0),
+                                ARGB.color(opacity, rgb), lineWidth
+                            )
+                        )
+                    }
                 }
             }
         }
 
-        preparedGuessChainLines = if (!Waypoints.drawOptimalOrderLines) emptyList() else {
-            val chain = buildGreedyGuessChain(playerPos)
-            val rgb = Waypoints.OptimalOrderLineColor
+        preparedGuessChainLines = if (!Burrows.drawOptimalOrderLines) emptyList() else {
+            val chain = buildGreedyGuessChain(playerPos, MAX_GUESS_CHAIN_LINES + 1)
+            val rgb = Burrows.OptimalOrderLineColor
             val width = (lineWidth / 1.6f).coerceIn(1.0f, 20.0f)
-            chain.asSequence().zipWithNext().mapIndexedNotNull { index, (a, b) ->
-                val bDistance = playerPos.distanceTo(b.pos)
-                // Always show the first line; show the next two only when their destination is nearby.
-                if (index > 0 && (index > 2 || bDistance > 50)) return@mapIndexedNotNull null
-                val opacity = (if (dynamicOpacity) calculateDynamicOpacity(bDistance) else waypointOpacity)
-                    .coerceIn(0.3f, 0.5f)
-                PreparedLine(
-                    a.pos.toVec3d().add(0.5, 1.0, 0.5),
-                    b.pos.toVec3d().add(0.5, 1.0, 0.5),
-                    ARGB.color(opacity, rgb), width
-                )
-            }.toList()
+            buildList {
+                for (index in 1 until chain.size) {
+                    val start = chain[index - 1].pos
+                    val end = chain[index].pos
+                    val distance = playerPos.distanceTo(end)
+                    // Always show the first line. Later lines require a nearby destination.
+                    if (index > 1 && distance > 50) continue
+                    val opacity = (if (dynamicOpacity) calculateDynamicOpacity(distance) else waypointOpacity)
+                        .coerceIn(0.3f, 0.5f)
+                    add(
+                        PreparedLine(
+                            start.toVec3d().add(0.5, 1.0, 0.5),
+                            end.toVec3d().add(0.5, 1.0, 0.5),
+                            ARGB.color(opacity, rgb), width
+                        )
+                    )
+                }
+            }
         }
     }
 
-    private fun buildGreedyGuessChain(startPos: SboVec): List<Waypoint> {
-        val remaining = getAllGuessesAndBurrows()
-            .asSequence()
-            .filter { !it.hidden }
-            .toMutableList()
+    private fun buildGreedyGuessChain(startPos: SboVec, maxWaypoints: Int): List<Waypoint> {
+        val remaining = getAllGuessesAndBurrows().filterTo(ArrayList()) { !it.hidden }
 
         if (remaining.isEmpty()) return emptyList()
 
-        val chain = mutableListOf<Waypoint>()
+        val chainSize = minOf(maxWaypoints, remaining.size)
+        val chain = ArrayList<Waypoint>(chainSize)
         var currentPos = startPos
-
         val ignoreYLevel = Warps.ignoreYLevel
 
-        while (remaining.isNotEmpty()) {
-            val next = remaining.minByOrNull { wp ->
-                if (ignoreYLevel) {
-                    wp.pos.distanceToIgnoringY(currentPos)
+        repeat(chainSize) {
+            var nextIndex = 0
+            // Double.compareTo orders NaN after every numeric distance, as minByOrNull does.
+            var nextDistance = Double.NaN
+            for (index in remaining.indices) {
+                val pos = remaining[index].pos
+                val distance = if (ignoreYLevel) {
+                    pos.distanceToIgnoringY(currentPos)
                 } else {
-                    wp.pos.distanceTo(currentPos)
+                    pos.distanceTo(currentPos)
                 }
-            } ?: break
+                if (distance.compareTo(nextDistance) < 0) {
+                    nextIndex = index
+                    nextDistance = distance
+                }
+            }
 
-            chain += next
-            remaining.remove(next)
+            val next = remaining.removeAt(nextIndex)
+            chain.add(next)
             currentPos = next.pos
         }
 
@@ -1012,6 +1048,10 @@ object WaypointManager {
 
         val ignoreYLevel = Warps.ignoreYLevel
         val playerDistance = if (ignoreYLevel) pos.distanceToIgnoringY(playerPos) else pos.distanceTo(playerPos)
+
+        if (Warps.warpByTravelTime) {
+            return if (Warps.dontWarpIfBurrowClose && playerDistance <= 60) null else TravelTime.fasterWarp(playerPos, pos)
+        }
 
         var closestWarp: String? = null
         var closestWarpPoint: WarpPoint? = null

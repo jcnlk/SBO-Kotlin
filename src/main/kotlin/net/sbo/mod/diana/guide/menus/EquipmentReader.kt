@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.serializer
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.world.item.ItemStack
-import net.sbo.mod.SBOKotlin.mc
+import net.sbo.mod.SBO.mc
 import net.sbo.mod.diana.guide.GearScan
 import net.sbo.mod.diana.guide.GuideApi
 import net.sbo.mod.diana.guide.ProfileSaved
@@ -13,6 +13,7 @@ import net.sbo.mod.utils.events.Register
 import net.sbo.mod.utils.events.annotations.SboEvent
 import net.sbo.mod.utils.events.impl.game.TickEvent
 import net.sbo.mod.utils.game.ItemLookup
+import net.sbo.mod.utils.game.hasSameItemAndComponents
 import net.sbo.mod.utils.time.TimeUtil
 
 /** A worn equipment piece with what the Loadout needs from it. */
@@ -115,12 +116,15 @@ internal object EquipmentReader {
     @SboEvent
     fun onTick(event: TickEvent) {
         val now = TimeUtil.currentTimeMillis()
-        held.removeAll { now - it.second > HELD_KEEP_MS }
+        held.removeIf { now - it.second > HELD_KEEP_MS }
         mc.player?.mainHandItem?.takeIf { !it.isEmpty }?.let { stack ->
-            held.removeAll { ItemStack.matches(it.first, stack) }
-            held += stack.copy() to now
+            val index = held.indexOfLast { (previous, _) ->
+                previous.count == stack.count && previous.hasSameItemAndComponents(stack)
+            }
+            val snapshot = if (index >= 0) held.removeAt(index).first else stack.copy()
+            held += snapshot to now
         }
-        val screen = mc.screen as? AbstractContainerScreen<*>
+        val screen = mc.gui.screen() as? AbstractContainerScreen<*>
         val title = screen?.title?.string?.removeFormatting()
         if (screen == null || title == null || TITLES.none { title.startsWith(it) }) {
             openScreen?.let(::read)
