@@ -99,11 +99,6 @@
     },
     {
       "matchPackageNames": ["com.terraformersmc:modmenu"],
-      "matchDepTypes": ["26.1.2"],
-      "allowedVersions": "/^18\\./"
-    },
-    {
-      "matchPackageNames": ["com.terraformersmc:modmenu"],
       "matchDepTypes": ["26.2"],
       "allowedVersions": "/^20\\./"
     },
@@ -115,11 +110,6 @@
     {
       "description": "Extract only Iris versions for the matching Minecraft target and Fabric loader",
       "matchPackageNames": ["maven.modrinth:iris"],
-      "matchDepTypes": ["26.1.2"],
-      "extractVersion": "^(?<version>.+)\\+26\\.1-fabric$"
-    },
-    {
-      "matchPackageNames": ["maven.modrinth:iris"],
       "matchDepTypes": ["26.2"],
       "extractVersion": "^(?<version>.+)\\+26\\.2-fabric$"
     },
@@ -130,11 +120,6 @@
     },
     {
       "description": "Extract only Sodium versions for the matching Minecraft target and Fabric loader",
-      "matchPackageNames": ["maven.modrinth:sodium"],
-      "matchDepTypes": ["26.1.2"],
-      "extractVersion": "^mc26\\.1\\.2-(?<version>.+)-fabric$"
-    },
-    {
       "matchPackageNames": ["maven.modrinth:sodium"],
       "matchDepTypes": ["26.2"],
       "extractVersion": "^mc26\\.2-(?<version>.+)-fabric$"

@@ -18,26 +18,26 @@ reviews:
   path_instructions:
     - path: "src/**"
       instructions: |
-        This is a Fabric client mod targeting Minecraft 26.1.2, 26.2, and 26.3 through Deftu's multiversion preprocessor and Bloom.
-        Interpret //#if directives, the node links in root.gradle.kts, and Bloom replacements in build.gradle.kts before evaluating version-specific code.
-        Check event cancellation and priority, render state, client-thread access, and behavior across all three Minecraft targets.
+        This is a Fabric client mod targeting Minecraft 26.2 and 26.3 through Deftu's multiversion preprocessor and Bloom.
+        Interpret //#if directives, the node links in root.gradle, and Bloom replacements in build.gradle before evaluating version-specific code.
+        Check event cancellation and priority, render state, client-thread access, and behavior across both Minecraft targets.
         Treat saved settings, Diana trackers, and cloud synchronization as persistent user data; check migration and backup behavior when formats change.
     - path: "event-processor/**"
       instructions: |
         This KSP processor generates event registrations from @SboEvent annotations for the shared source tree.
-        Check generated registrations, handler signatures, event priorities, and incremental processing across the three Minecraft targets.
+        Check generated registrations, handler signatures, event priorities, and incremental processing across both Minecraft targets.
     - path: "gradle.properties"
       instructions: |
         Version-specific dependencies live together in this file, with Minecraft target suffixes on the property keys.
-        Check Fabric API, hm-api, and RenderChest Minecraft suffixes; Mod Menu majors 18, 20, and 21 correspond to targets 26.1.2, 26.2, and 26.3.
-        Iris and Sodium properties contain only the library version; build.gradle.kts adds the Minecraft and Fabric qualifiers.
-        GuiLib uses one shared version for three target-specific Maven artifacts; verify that all three artifacts exist.
+        Check Fabric API, hm-api, and RenderChest Minecraft suffixes; Mod Menu majors 20 and 21 correspond to targets 26.2 and 26.3.
+        Iris and Sodium properties contain only the library version; build.gradle adds the Minecraft and Fabric qualifiers.
+        GuiLib uses one shared version for two target-specific Maven artifacts; verify that both artifacts exist.
         Fabric Loader's compile version and minimum runtime constraint are intentionally separate. Check Fabric Kotlin and Kotlin plugin compatibility.
     - path: "**/*.gradle*"
       instructions: |
         Account for Deftu multiversion preprocessing, Bloom replacements, the shared source tree, and the KSP event-processor subproject.
         Minecraft targets and event-processor compile to Java 25; CI runs Gradle on Java 27.
-        Verify that ./gradlew build still builds and tests all three targets and writes their JARs to build/versions/.
+        Verify that ./gradlew build still builds and tests both targets and writes their JARs to build/versions/.
         The mixinTest task audits mixins through Fabric Loader separately from the ordinary unit tests.
     - path: "renovate.json"
       instructions: |
@@ -46,4 +46,4 @@ reviews:
     - path: ".github/workflows/**"
       instructions: |
         Review event and path filters, token permissions, cache trust, and pinned action references.
-        The Build workflow builds all three Minecraft targets and distributes their JARs through GitHub Actions artifacts.
+        The Build workflow builds both Minecraft targets and distributes their JARs through GitHub Actions artifacts.
