@@ -8,6 +8,7 @@ import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
 
 import java.lang.module.ModuleDescriptor.Version
+import java.time.Duration
 
 plugins {
     id("net.sbo.build-logic")
@@ -67,6 +68,8 @@ version = projectVersion
 
 def mcProject = project.name
 def mcVersion = mcProject.replace("-fabric", "")
+// The local WeaveUI version from mavenLocal during IntelliJ sync (see settings.gradle), otherwise the release
+def weaveUiVersion = gradle.ext.has("weaveUiMavenLocalVersion") ? gradle.ext.weaveUiMavenLocalVersion : project.property("weaveui.version")
 
 String versionedProperty(String name, String fallbackName = null) {
     def version = project.name.replace("-fabric", "")
@@ -238,6 +241,7 @@ repositories {
 
     exclusiveContent {
         forRepository {
+            if (gradle.ext.has("weaveUiMavenLocalVersion")) mavenLocal()
             maven { url = uri("https://skyblockoverhaul.github.io/maven") }
         }
 
@@ -318,7 +322,14 @@ tasks.withType(Test).configureEach {
     // JUnit already runs tests concurrently within the worker JVM.
     maxParallelForks = 1
     failFast = true
+    // A hung test fails after this instead of holding the CI runner until the job limit.
+    timeout = Duration.ofMinutes(10)
+    // Each test also has its own limit. It runs on a separate thread so a test that ignores interrupts still fails.
+    systemProperty("junit.jupiter.execution.timeout.default", "2 m")
+    systemProperty("junit.jupiter.execution.timeout.thread.mode.default", "SEPARATE_THREAD")
     testLogging {
+        // A test that starts without a result line is the one that hangs.
+        events("started", "passed", "skipped", "failed")
         showStackTraces = true
         // showStandardStreams = true // Enable for troubleshooting.
         exceptionFormat = TestExceptionFormat.FULL
@@ -407,7 +418,7 @@ tasks.named("processResources", ProcessResources) {
             java_version_major: Integer.parseInt(versionedProperty("java.version")),
             hm_api_version: versionedProperty("hmapi.version"),
             render_chest_version: versionedProperty("renderchest.version"),
-            guilib_version: project.property("guilib.version"),
+            weaveui_version: project.property("weaveui.version"),
             modmenu_version: versionedProperty("modmenu.version")
     ])
 
@@ -434,8 +445,8 @@ dependencies {
 
     ksp(project(":event-processor"))
 
-    // GuiLib (see settings.gradle for building it from a local checkout).
-    implementation(include("net.sbo:guilib-$mcProject:${project.property('guilib.version')}"))
+    // WeaveUI (see settings.gradle for building it from a local checkout).
+    implementation(include("net.sbo:weaveui-$mcProject:$weaveUiVersion"))
 
     implementation(include("net.azureaaron:hm-api:${versionedProperty('hmapi.version')}"))
     implementation(include("net.azureaaron:render-chest:${versionedProperty('renderchest.version')}"))

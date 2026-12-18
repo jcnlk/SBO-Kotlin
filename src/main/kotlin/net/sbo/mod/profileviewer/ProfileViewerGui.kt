@@ -4,31 +4,29 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import net.minecraft.ChatFormatting
-import net.minecraft.network.chat.Component
-import net.sbo.guilib.core.dom.component
-import net.sbo.guilib.core.dsl.NodeBuilder
-import net.sbo.guilib.core.dsl.aside
-import net.sbo.guilib.core.dsl.b
-import net.sbo.guilib.core.dsl.button
-import net.sbo.guilib.core.dsl.classNames
-import net.sbo.guilib.core.dsl.div
-import net.sbo.guilib.core.dsl.h2
-import net.sbo.guilib.core.dsl.header
-import net.sbo.guilib.core.dsl.img
-import net.sbo.guilib.core.dsl.input
-import net.sbo.guilib.core.dsl.item
-import net.sbo.guilib.core.dsl.main
-import net.sbo.guilib.core.dsl.p
-import net.sbo.guilib.core.dsl.playerHead
-import net.sbo.guilib.core.dsl.scroll
-import net.sbo.guilib.core.dsl.segmented
-import net.sbo.guilib.core.dsl.select
-import net.sbo.guilib.core.dsl.sortableList
-import net.sbo.guilib.core.dsl.span
-import net.sbo.guilib.core.dsl.tabs
-import net.sbo.guilib.core.dsl.tooltip
-import net.sbo.guilib.fabric.GuiLib
+import net.sbo.weaveui.core.dom.component
+import net.sbo.weaveui.core.dsl.NodeBuilder
+import net.sbo.weaveui.core.dsl.aside
+import net.sbo.weaveui.core.dsl.b
+import net.sbo.weaveui.core.dsl.button
+import net.sbo.weaveui.core.dsl.classNames
+import net.sbo.weaveui.core.dsl.div
+import net.sbo.weaveui.core.dsl.h2
+import net.sbo.weaveui.core.dsl.header
+import net.sbo.weaveui.core.dsl.img
+import net.sbo.weaveui.core.dsl.input
+import net.sbo.weaveui.core.dsl.item
+import net.sbo.weaveui.core.dsl.main
+import net.sbo.weaveui.core.dsl.p
+import net.sbo.weaveui.core.dsl.playerHead
+import net.sbo.weaveui.core.dsl.scroll
+import net.sbo.weaveui.core.dsl.segmented
+import net.sbo.weaveui.core.dsl.select
+import net.sbo.weaveui.core.dsl.sortableList
+import net.sbo.weaveui.core.dsl.span
+import net.sbo.weaveui.core.dsl.tabs
+import net.sbo.weaveui.core.dsl.tooltip
+import net.sbo.weaveui.fabric.WeaveUI
 import net.sbo.mod.SBO
 import net.sbo.mod.SBO.mc
 import net.sbo.mod.guis.look.SboLook
@@ -71,6 +69,7 @@ import net.sbo.mod.utils.events.annotations.SboModule
 import net.sbo.mod.guis.look.closeButton
 import net.sbo.mod.guis.look.CloseButton
 import net.sbo.mod.guis.ScreenBack
+import net.sbo.mod.utils.overlay.HudToast
 
 @SboModule
 object ProfileViewerGui {
@@ -146,16 +145,13 @@ object ProfileViewerGui {
     /** Only opens in Skyblock. Must run on the client thread. */
     fun open(name: String? = null, party: Boolean = false) {
         if (!World.isInSkyblock()) {
-            SBO.toast(
-                Component.literal("SBO").withStyle(ChatFormatting.GOLD),
-                Component.literal("Join Skyblock before opening Profile Viewer!").withStyle(ChatFormatting.RED)
-            )
+            HudToast.show("Join Skyblock before opening Profile Viewer!", "error")
             return
         }
         startName = name
         startParty = party
         if (name != null) lastSearch = name
-        ScreenBack.open { GuiLib.open(App, STYLES, title = "SBO Profile Viewer") }
+        ScreenBack.open { WeaveUI.open(App, STYLES, title = "SBO Profile Viewer") }
     }
 
     fun init() {
@@ -349,7 +345,7 @@ object ProfileViewerGui {
                     )
                     button(className = "pv-search-button", onClick = { show(query) }) { +"Search" }
                 }
-                closeButton("pf-close") { GuiLib.close() }
+                closeButton("pf-close") { WeaveUI.close() }
             }
 
             if (mode == "favorites") {
@@ -395,7 +391,7 @@ object ProfileViewerGui {
 
                 div(className = "pf-body") {
                     aside(className = "pf-sidebar") {
-                        scroll(className = "pf-side-scroll guilib-autohide") {
+                        scroll(className = "pf-side-scroll weaveui-autohide") {
                             div(className = "pf-side-title") { +"Categories" }
                             val queued = queuedType()
                             data?.categories?.filter { it.id !in ViewerLayout.HIDDEN_CATEGORIES }?.forEach { cat ->
@@ -440,7 +436,7 @@ object ProfileViewerGui {
                                         }
                                     }
                                 }
-                                scroll(className = "pv-scroll guilib-autohide") {
+                                scroll(className = "pv-scroll weaveui-autohide") {
                                     val tracking = shown.tracking
                                     if (tab == "upgrades" && categoryDef.id == "diana" && tracking != null) {
                                         upgrades(tracking, upgradesShown == "all") { upgradesShown = it }
@@ -505,18 +501,12 @@ object ProfileViewerGui {
             return
         }
         span(className = "pv-profile-pick", title = info) {
-            // Names without a symbol get the same gap on the left, so all names line up
-            val symbols = profile.profiles.any { it.gameMode in SYMBOL_MODES }
             select(value = profile.profileId, className = "pv-profile-select", onChange = { onProfile(it.value) }) {
                 profile.profiles.forEach { entry ->
                     option(
                         entry.id, entry.name,
                         title = GAME_MODES[entry.gameMode]?.first,
-                        className = when {
-                            entry.gameMode in SYMBOL_MODES -> "pv-mode-${entry.gameMode}"
-                            symbols -> "pv-mode-none"
-                            else -> null
-                        }
+                        className = if (entry.gameMode in SYMBOL_MODES) "pv-mode-${entry.gameMode}" else null
                     )
                 }
             }
@@ -1060,7 +1050,7 @@ object ProfileViewerGui {
     ) {
         div(className = "pf-toolbar pv-toolbar") { h2(className = "pf-heading") { +"Favorites" } }
         if (favorites.isEmpty()) return message("Open a player and click the star next to their name to keep them here.")
-        scroll(className = "pv-scroll guilib-autohide") {
+        scroll(className = "pv-scroll weaveui-autohide") {
             sortableList(favorites, key = { it.uuid }, onReorder = onReorder, className = "pv-fav-list") { player, _ ->
                 div(className = "pv-fav-row", title = "Open ${player.name}, drag to sort", onClick = { onOpen(player.name) }) {
                     playerHead(uuidOf(player.uuid), className = "pv-party-head")
@@ -1076,7 +1066,7 @@ object ProfileViewerGui {
             h2(className = "pf-heading") { +"Party" }
             if (partyUuids.size > ProfileViewerApi.MAX_OTHERS + 1) span(className = "pf-muted pv-party-note") { +"Only the first ${ProfileViewerApi.MAX_OTHERS + 1} members" }
         }
-        scroll(className = "pv-scroll guilib-autohide") {
+        scroll(className = "pv-scroll weaveui-autohide") {
             div(className = "pv-party-grid") {
                 players.forEach { player ->
                     div(className = "pv-party-card", key = player.uuid, title = "Open ${player.name}", onClick = { onOpen(player.name) }) {

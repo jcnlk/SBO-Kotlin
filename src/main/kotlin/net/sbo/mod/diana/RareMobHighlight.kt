@@ -6,6 +6,7 @@ import net.azureaaron.renderchest.api.GlowConstants
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents
 import net.minecraft.client.player.RemotePlayer
 import net.minecraft.util.ARGB
+import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.decoration.Mannequin
 import net.sbo.mod.SBO.mc
@@ -31,8 +32,11 @@ object RareMobHighlight {
         Register.onTick(4) { updateTrackedMobs() }
 
         CustomGlowCallback.EVENT.register { entity, state ->
+            if (LynxHighlight.isHittable(entity)) return@register ARGB.opaque(RareMobs.lynxGlowColor)
+            if (!RareMobs.HighlightRareMobs) return@register GlowConstants.NO_GLOW
+
             val rareMob = rareMobs[entity] ?: return@register GlowConstants.NO_GLOW
-            if (!RareMobs.HighlightRareMobs || entity.isInvisible) return@register GlowConstants.NO_GLOW
+            if (entity.isInvisible) return@register GlowConstants.NO_GLOW
 
             // Render Chest reserves non-opaque values for special glow modes.
             val color = ARGB.opaque(rareMob.glowColor)
@@ -52,10 +56,17 @@ object RareMobHighlight {
             rareMobs.forEach { (mob, type) ->
                 if (!mob.isAlive || mob.level() != world) return@forEach
 
-                RenderUtils3D.drawTracer(context, mob.boundingBox.center, type.glowColor, 2f)
+                RenderUtils3D.drawLineFromCrosshair(context, mob.boundingBox.center, type.glowColor, 2f)
             }
         }
     }
+
+    // Tracers and faded players need the rare mobs too, even with the highlight off
+    private fun isTracking() =
+        RareMobs.HighlightRareMobs || RareMobs.fadePlayersNearRareMobs || RareMobs.RareMobTracers
+
+    internal fun isRareMobWithin(entity: Entity, range: Double): Boolean =
+        rareMobs.keys.any { it.isValidEntityInHub() && it.distanceToSqr(entity) <= range * range }
 
     @SboEvent
     fun onEntityLoad(event: EntityLoadEvent) {
@@ -119,7 +130,4 @@ object RareMobHighlight {
 
         rareMobs.keys.removeIf { !it.isValidEntityInHub() }
     }
-
-    // Tracers need the rare mobs too, even with the highlight off
-    private fun isTracking() = RareMobs.HighlightRareMobs || RareMobs.RareMobTracers
 }

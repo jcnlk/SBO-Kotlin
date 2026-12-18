@@ -31,7 +31,7 @@ reviews:
         Version-specific dependencies live together in this file, with Minecraft target suffixes on the property keys.
         Check Fabric API, hm-api, and RenderChest Minecraft suffixes; Mod Menu majors 20 and 21 correspond to targets 26.2 and 26.3.
         Iris and Sodium properties contain only the library version; build.gradle adds the Minecraft and Fabric qualifiers.
-        GuiLib uses one shared version for two target-specific Maven artifacts; verify that both artifacts exist.
+        WeaveUI uses one shared version for two target-specific Maven artifacts; verify that both artifacts exist.
         Fabric Loader's compile version and minimum runtime constraint are intentionally separate. Check Fabric Kotlin and Kotlin plugin compatibility.
     - path: "**/*.gradle*"
       instructions: |

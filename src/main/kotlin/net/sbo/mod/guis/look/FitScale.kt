@@ -1,8 +1,8 @@
 package net.sbo.mod.guis.look
 
-import net.sbo.guilib.core.dom.Element
-import net.sbo.guilib.core.dom.Ref
-import net.sbo.guilib.core.dsl.ComponentScope
+import net.sbo.weaveui.core.dom.Element
+import net.sbo.weaveui.core.dom.Ref
+import net.sbo.weaveui.core.dsl.ComponentScope
 import kotlin.math.abs
 
 class Fit(val ref: Ref<Element?>, val style: String?)
@@ -25,7 +25,7 @@ fun ComponentScope.useFitScale(key: String): Fit {
     var scale by useStateLazy {
         val last = lastFits[key]
         val unknownScreen = doc.viewportWidth == 0f
-        if (last != null && (unknownScreen || (doc.viewportWidth == last.width && doc.viewportHeight == last.height))) last.scale else 1f
+        if (last != null && (unknownScreen || doc.viewportWidth == last.width && doc.viewportHeight == last.height)) last.scale else 1f
     }
     useInterval(100) {
         val box = ref.current?.box ?: return@useInterval

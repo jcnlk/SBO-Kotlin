@@ -6,7 +6,7 @@ import net.minecraft.world.InteractionResult
 import net.minecraft.world.item.ItemStack
 import net.sbo.mod.SBO
 import net.sbo.mod.diana.guesses.PreciseGuessBurrow
-import net.sbo.mod.settings.categories.Spade
+import net.sbo.mod.settings.categories.Burrows
 import net.sbo.mod.settings.categories.Warps
 import net.sbo.mod.utils.events.annotations.SboEvent
 import net.sbo.mod.utils.events.impl.diana.DianaTargetDetectedEvent
@@ -83,7 +83,7 @@ object DianaAutomation {
     }
 
     internal fun requestSpadeUse() {
-        if (!Warps.autoUseSpade || !Spade.spadeGuess) return
+        if (!Warps.autoUseSpade || !Burrows.spadeGuess) return
         if (Warps.autoWarp && pendingTarget?.source == DianaTargetSource.RARE_MOB) return
         if (spadeRequestedAtNs == null) spadeRequestedAtNs = System.nanoTime()
     }
@@ -172,7 +172,7 @@ object DianaAutomation {
 
     private fun handleSpadeRequest(now: Long) {
         val requestedAt = spadeRequestedAtNs ?: return
-        if (!Warps.autoUseSpade || !Spade.spadeGuess || now - requestedAt >= spadeResultTimeout.toNanos()) {
+        if (!Warps.autoUseSpade || !Burrows.spadeGuess || now - requestedAt >= spadeResultTimeout.toNanos()) {
             spadeRequestedAtNs = null
             return
         }
