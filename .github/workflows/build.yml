@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version: ['26.2-fabric', '26.3-fabric']
+        version: ['26.2-fabric', '26.3-fabric', '26.4.1-fabric']
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
@@ -74,7 +74,7 @@ jobs:
         run: ./gradlew detektMain detektTest -PenableDetekt=true
       - name: merge Detekt SARIF reports
         if: ${{ !cancelled() }}
-        run: python3 .github/scripts/merge-detekt-sarif.py
+        run: python3 .github/scripts/merge-sarif.py
       - name: upload Detekt SARIF
         if: ${{ !cancelled() && hashFiles('sarif-output/detekt.sarif') != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

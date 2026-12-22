@@ -82,7 +82,17 @@ object DianaAutomation {
         }
     }
 
-    internal fun requestSpadeUse() {
+    /** Whether the last automatic spade use was moments ago and got no answer, like without mana. */
+    internal fun lastUseFailed(): Boolean =
+        lastAutoUseSpadeNs != 0L && System.nanoTime() - lastAutoUseSpadeNs <= targetLifetime.toNanos() &&
+            !PreciseGuessBurrow.spadeAnswered
+
+    /**
+     * @param isRetry Whether SBO only asks again because the last use failed. Following that would use the spade over
+     *  and over at the same spot, so the retry is left to the player.
+     */
+    internal fun requestSpadeUse(isRetry: Boolean = false) {
+        if (isRetry) return
         if (!Warps.autoUseSpade || !Burrows.spadeGuess) return
         if (Warps.autoWarp && pendingTarget?.source == DianaTargetSource.RARE_MOB) return
         if (spadeRequestedAtNs == null) spadeRequestedAtNs = System.nanoTime()

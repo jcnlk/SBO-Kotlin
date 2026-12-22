@@ -87,9 +87,9 @@
       "versionCompatibility": "^(?<version>[^+]+)\\+(?<compatibility>26\\..+)$"
     },
     {
-      "description": "Allow RenderChest prereleases for the 26.3 target",
+      "description": "Allow RenderChest prereleases for the 26.3 and 26.4 targets",
       "matchPackageNames": ["net.azureaaron:render-chest"],
-      "matchDepTypes": ["26.3"],
+      "matchDepTypes": ["26.3", "26.4.1"],
       "ignoreUnstable": false
     },
     {
@@ -108,6 +108,11 @@
       "allowedVersions": "/^21\\./"
     },
     {
+      "matchPackageNames": ["com.terraformersmc:modmenu"],
+      "matchDepTypes": ["26.4.1"],
+      "allowedVersions": "/^22\\./"
+    },
+    {
       "description": "Extract only Iris versions for the matching Minecraft target and Fabric loader",
       "matchPackageNames": ["maven.modrinth:iris"],
       "matchDepTypes": ["26.2"],
@@ -119,6 +124,11 @@
       "extractVersion": "^(?<version>.+)\\+26\\.3-fabric$"
     },
     {
+      "matchPackageNames": ["maven.modrinth:iris"],
+      "matchDepTypes": ["26.4.1"],
+      "extractVersion": "^(?<version>.+)\\+26\\.4\\.1-fabric$"
+    },
+    {
       "description": "Extract only Sodium versions for the matching Minecraft target and Fabric loader",
       "matchPackageNames": ["maven.modrinth:sodium"],
       "matchDepTypes": ["26.2"],
@@ -128,6 +138,11 @@
       "matchPackageNames": ["maven.modrinth:sodium"],
       "matchDepTypes": ["26.3"],
       "extractVersion": "^mc26\\.3-(?<version>.+)-fabric$"
+    },
+    {
+      "matchPackageNames": ["maven.modrinth:sodium"],
+      "matchDepTypes": ["26.4.1"],
+      "extractVersion": "^mc26\\.4-(?<version>.+)-fabric$"
     },
     {
       "description": "The Renovate validator currently requires Node 24",
